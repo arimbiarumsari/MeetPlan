@@ -1,0 +1,14 @@
+services:
+  meetplan:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      MEETPLAN_DB: /data/meetplan.db
+    volumes:
+      - meetplan-data:/data
+    restart: unless-stopped
+
+volumes:
+  meetplan-data:
+

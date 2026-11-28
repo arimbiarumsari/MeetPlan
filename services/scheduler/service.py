@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from recommender import ParticipantAvailability, rank_meeting_slots
+try:
+    from .recommender import ParticipantAvailability, rank_meeting_slots
+except ImportError:  # Support direct execution inside services/scheduler.
+    from recommender import ParticipantAvailability, rank_meeting_slots
 
 
 MODEL_VERSION = "deterministic-v1"

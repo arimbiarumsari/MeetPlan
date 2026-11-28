@@ -10,7 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
 
-from availability_rules import AvailabilityPolicy
+try:
+    from .availability_rules import AvailabilityPolicy
+except ImportError:  # Support direct execution inside services/scheduler.
+    from availability_rules import AvailabilityPolicy
 
 
 VALID_STATES = {"available", "tentative", "busy"}

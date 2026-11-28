@@ -1,8 +1,49 @@
 # MeetPlan
-Aplikasi untuk menjadwalkan sebuah acara/meeting
 
-Kelompok MeetPlan
+MeetPlan is an integrated group event-planning web application. Members can
+record availability, receive explainable time recommendations, vote on a place
+or activity, finalize an event, and anonymously request cancellation.
 
-Ketua Kelompok: Muhammad Bintang Hidayatullah Marbun - 24/544012/TK/60468
-Anggota 1: Arimbi Arum Sari - 24/541867/TK/60129
-Anggota 2: Aston Hugo - 24/538303/TK/59700
+## Run locally
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Open <http://localhost:8000>. Data is stored in `data/meetplan.db` by default.
+Set `MEETPLAN_DB` to use another SQLite file.
+
+## Run with Docker
+
+```bash
+docker compose up --build
+```
+
+## Test
+
+```bash
+python -m unittest discover -s tests -v
+(cd services/scheduler && python -m unittest -v)
+```
+
+## Implemented MVP flow
+
+- Register, sign in, and bearer-session logout
+- Create, update, list, and delete events
+- Invite registered users and accept or decline invitations
+- Add `available`, `tentative`, and `busy` time slots
+- Generate explainable ranked meeting-time candidates
+- Create location/activity polls and cast one vote per member
+- Submit anonymous cancellation choices with unanimous cancellation
+- Finalize time, location, and activity
+- View the final event summary
+- Responsive browser interface and container health check
+
+## Team
+
+- Muhammad Bintang Hidayatullah Marbun — 24/544012/TK/60468
+- Arimbi Arum Sari — 24/541867/TK/60129
+- Aston Hugo — 24/538303/TK/59700
