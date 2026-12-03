@@ -16,3 +16,4 @@ data/*.db
 data/*.db-*
 .playwright-cli/
 output/playwright/
+.vs
