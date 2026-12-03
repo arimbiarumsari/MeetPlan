@@ -62,6 +62,23 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status_code, 200, updated.text)
         self.assertEqual(updated.json()["duration_minutes"], 135)
 
+    async def test_cancel_rechecked_when_member_leaves(self):
+        # Jika satu-satunya peserta yang tidak memilih cancel keluar, acara langsung batal.
+        owner = await self.register("Org Keluar", "org.keluar@example.com")
+        ani = await self.register("Ani Keluar", "ani.keluar@example.com")
+        budi = await self.register("Budi Keluar", "budi.keluar@example.com")
+        oh, ah, bh = self.auth(owner["token"]), self.auth(ani["token"]), self.auth(budi["token"])
+        event_id = (await self.client.post("/api/events", headers=oh, json={"name": "Cek keluar", "duration_minutes": 60})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        for email, headers in (("ani.keluar@example.com", ah), ("budi.keluar@example.com", bh)):
+            await self.client.post(base + "/invite", headers=oh, json={"email": email})
+            await self.client.post(base + "/membership", headers=headers, json={"decision": "joined"})
+        await self.client.post(base + "/cancel-request", headers=oh, json={"is_cancel": True})
+        await self.client.post(base + "/cancel-request", headers=ah, json={"is_cancel": True})
+        self.assertNotEqual((await self.client.get(base + "/cancel-status", headers=oh)).json()["status"], "cancelled")
+        await self.client.post(base + "/membership", headers=bh, json={"decision": "declined"})
+        self.assertEqual((await self.client.get(base + "/cancel-status", headers=oh)).json()["status"], "cancelled")
+
     async def test_complete_event_planning_flow(self):
         organizer = await self.register("Bintang", "bintang@example.com")
         member = await self.register("Arimbi", "arimbi@example.com")
