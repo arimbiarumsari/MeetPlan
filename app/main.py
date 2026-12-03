@@ -114,6 +114,16 @@ def require_open(event):
         raise HTTPException(409, 'Acara sudah final atau dibatalkan')
 
 
+def apply_unanimous_cancel(connection, event):
+    """Batalkan acara jika seluruh peserta aktif (organizer + anggota joined) memilih cancel."""
+    event_id = event["event_id"]
+    participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
+    cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id, event['organizer_id'])).fetchone()[0]
+    if participants > 0 and cancel_count == participants:
+        connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
+        connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
+
+
 def invalidate_candidates(connection, event_id):
     connection.execute('DELETE FROM time_candidates WHERE event_id = ?', (event_id,))
 
@@ -355,6 +365,8 @@ async def membership(event_id: str, payload: MembershipInput, user=Depends(curre
             for table in ('availability', 'cancel_requests'):
                 connection.execute(f'DELETE FROM {table} WHERE event_id = ? AND user_id = ?', (event_id, user['user_id']))
             connection.execute('DELETE FROM votes WHERE user_id = ? AND poll_id IN (SELECT poll_id FROM polls WHERE event_id = ?)', (user['user_id'], event_id))
+            # Peserta yang keluar tidak lagi dihitung, jadi cek ulang aturan cancel unanimous.
+            apply_unanimous_cancel(connection, event)
     return {"status": payload.decision}
 
 
@@ -566,11 +578,7 @@ async def cancel_request(event_id: str, payload: CancelInput, user=Depends(curre
             "INSERT INTO cancel_requests VALUES (?, ?, ?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET is_cancel = excluded.is_cancel, updated_at = excluded.updated_at",
             (event_id, user["user_id"], int(payload.is_cancel), now()),
         )
-        participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
-        cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id,event['organizer_id'])).fetchone()[0]
-        if participants > 0 and cancel_count == participants:
-            connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
-            connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
+        apply_unanimous_cancel(connection, event)
         status_value = connection.execute("SELECT status FROM events WHERE event_id = ?", (event_id,)).fetchone()[0]
     return {"status": status_value, "anonymous": True}
 
