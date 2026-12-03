@@ -91,7 +91,7 @@
       <div class="dialog-head"><div><span class="eyebrow ink">ACARA BARU</span><h2>Mulai rencana bersama</h2></div><button type="button" class="icon-button dialog-close">×</button></div>
       <label>Nama acara<input id="event-name" required maxlength="150" placeholder="Contoh: Sprint retrospective"></label>
       <label>Deskripsi<textarea id="event-description" rows="4" placeholder="Apa yang akan kalian lakukan?"></textarea></label>
-      <label>Durasi<select id="event-duration"><option value="30">30 menit</option><option value="60" selected>1 jam</option><option value="90">1,5 jam</option><option value="120">2 jam</option></select></label>
+      <div class="duration-field"><span class="duration-label">Durasi</span><div class="duration-row"><label>Jam<input id="event-hours" type="number" min="0" max="24" step="1" value="1" required></label><label>Menit<input id="event-minutes" type="number" min="0" max="59" step="1" value="0" required></label></div><small class="muted">Minimal 15 menit, maksimal 24 jam.</small></div>
       <div class="dialog-actions"><button type="button" class="btn btn-secondary dialog-close">Batal</button><button class="btn btn-primary" type="submit">Buat acara</button></div>
     </form>
   </dialog>
