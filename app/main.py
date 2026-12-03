@@ -572,17 +572,17 @@ async def cancel_request(event_id: str, payload: CancelInput, user=Depends(curre
             connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
             connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
         status_value = connection.execute("SELECT status FROM events WHERE event_id = ?", (event_id,)).fetchone()[0]
-    return {"total_members": participants, "cancel_count": cancel_count, "status": status_value, "anonymous": True}
+    return {"status": status_value, "anonymous": True}
 
 
 @app.get("/api/events/{event_id}/cancel-status")
 async def cancel_status(event_id: str, user=Depends(current_user)):
+    # Only the caller's own choice and the event status are exposed. Totals stay
+    # private, so cancellation is revealed only when it is unanimous.
     with connect() as connection:
         event = event_access(connection, event_id, user["user_id"])
-        participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
-        count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id,event['organizer_id'])).fetchone()[0]
         mine = connection.execute("SELECT is_cancel FROM cancel_requests WHERE event_id = ? AND user_id = ?", (event_id, user["user_id"])).fetchone()
-        return {"total_members": participants, "cancel_count": count, "status": event["status"], "my_choice": bool(mine[0]) if mine else False, "anonymous": True}
+        return {"status": event["status"], "my_choice": bool(mine[0]) if mine else False, "anonymous": True}
 
 
 @app.post("/api/events/{event_id}/finalize")

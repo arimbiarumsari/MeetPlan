@@ -281,10 +281,38 @@ async function renderMembers() {
 }
 async function inviteMember(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/invite`, { method: "POST", body: JSON.stringify({ email: $("#invite-email").value }) }); toast("Undangan dikirim"); await renderMembers(); } catch (error) { toast(error.message, true); } }
 
+function launchConfetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const canvas = $("#confetti"), ctx = canvas.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const colors = ["#09cdcd", "#81459e", "#a0e5d9", "#002d72"];
+  const pieces = Array.from({ length: 180 }, (_, i) => ({
+    x: innerWidth * (i % 2 ? .2 : .8), y: innerHeight * .6, vx: (i % 2 ? 1 : -1) * (3 + Math.random() * 9), vy: -(8 + Math.random() * 12),
+    w: 6 + Math.random() * 6, h: 4 + Math.random() * 6, r: Math.random() * 6.28, vr: (Math.random() - .5) * .4, c: colors[i % colors.length]
+  }));
+  const start = performance.now();
+  (function frame(now) {
+    const elapsed = now - start; ctx.clearRect(0, 0, innerWidth, innerHeight);
+    pieces.forEach(p => { p.vy += .32; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr; ctx.save(); ctx.globalAlpha = Math.max(0, 1 - elapsed / 4500); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); });
+    if (elapsed < 4500 && !$("#hooray").classList.contains("hidden")) requestAnimationFrame(frame); else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  })(start);
+}
+
+function showHooray() { $("#hooray").classList.remove("hidden"); launchConfetti(); $("#hooray-ok").focus(); }
+
+async function submitCancel(isCancel) {
+  try {
+    const result = await api(`/api/events/${state.currentEvent.event_id}/cancel-request`, { method: "POST", body: JSON.stringify({ is_cancel: isCancel }) });
+    state.currentEvent.status = result.status; renderEventHeader();
+    if (result.status === "cancelled" && isCancel) showHooray(); else toast("Pilihan anonim diperbarui");
+    await renderCancel();
+  } catch (error) { toast(error.message, true); }
+}
+
 async function renderCancel() {
-  const info = await api(`/api/events/${state.currentEvent.event_id}/cancel-status`); const percent = info.total_members ? info.cancel_count / info.total_members * 100 : 0;
-  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">PENGEN CANCEL</span><h3>Keputusan privat, hasil kolektif</h3></div></div><div class="cancel-card"><p class="muted">Identitas pemilih tidak pernah ditampilkan. Acara hanya dibatalkan jika seluruh peserta memilih cancel.</p><div class="cancel-meter" style="--progress:${percent}%"><strong>${info.cancel_count}/${info.total_members}</strong></div><button id="cancel-choice" class="btn ${info.my_choice ? "btn-secondary" : "btn-primary"}">${info.my_choice ? "Batalkan pilihan cancel" : "Saya pengen cancel"}</button><p class="muted">Status acara: <strong>${statusLabel(info.status)}</strong></p></div>`;
-  $("#cancel-choice").addEventListener("click", async () => { try { const result = await api(`/api/events/${state.currentEvent.event_id}/cancel-request`, { method: "POST", body: JSON.stringify({ is_cancel: !info.my_choice }) }); state.currentEvent.status = result.status; renderEventHeader(); toast("Pilihan anonim diperbarui"); await renderCancel(); } catch (error) { toast(error.message, true); } });
+  const info = await api(`/api/events/${state.currentEvent.event_id}/cancel-status`);
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">PENGEN CANCEL</span><h3>Keputusan privat</h3></div></div><div class="cancel-card"><div class="cancel-lock" aria-hidden="true">🔒</div><p class="muted">Jumlah peserta yang ingin cancel dirahasiakan dan identitas pemilih tidak pernah ditampilkan. Acara baru diketahui batal jika seluruh peserta memilih cancel.</p><p><strong>Pilihanmu: ${info.my_choice ? "Pengen cancel" : "Belum memilih cancel"}</strong></p><button id="cancel-choice" class="btn ${info.my_choice ? "btn-secondary" : "btn-danger"}">${info.my_choice ? "Tarik pilihan cancel" : "Saya pengen cancel"}</button>${info.status === "cancelled" ? '<p class="hooray-note">🎉 <strong>Hooray! Semua anggota memilih cancel!</strong> Acara resmi dibatalkan.</p>' : ""}<p class="muted">Status acara: <strong>${statusLabel(info.status)}</strong></p></div>`;
+  $("#cancel-choice").addEventListener("click", () => { if (info.my_choice) submitCancel(false); else $("#cancel-dialog").showModal(); });
   if (info.status === "cancelled") $("#cancel-choice").disabled = true;
 }
 
@@ -325,6 +353,10 @@ async function renderSettings() {
   $("#settings-form").onsubmit = async event => { event.preventDefault(); try { state.currentEvent = await api(`/api/events/${item.event_id}`, { method: "PATCH", body: JSON.stringify({ name: $("#settings-name").value, description: $("#settings-description").value, duration_minutes: Number($("#settings-duration").value) }) }); renderEventHeader(); await loadEvents(); toast("Perubahan tersimpan. Hitung ulang rekomendasi waktu."); } catch(error) { toast(error.message, true); } };
   $("#delete-event").onclick = async () => { if (!confirm(`Hapus acara “${item.name}” beserta seluruh respons?`)) return; try { await api(`/api/events/${item.event_id}`, {method:"DELETE"}); await loadEvents(); showView("events"); toast("Acara dihapus"); } catch(error) { toast(error.message,true); } };
 }
+
+$("#hooray-ok").addEventListener("click", () => $("#hooray").classList.add("hidden"));
+$("#cancel-dialog-no").addEventListener("click", () => $("#cancel-dialog").close());
+$("#cancel-form").addEventListener("submit", event => { event.preventDefault(); $("#cancel-dialog").close(); submitCancel(true); });
 
 wireEvents();
 if (state.token) startApp();

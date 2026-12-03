@@ -130,6 +130,8 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
             f"/api/events/{event_id}/cancel-request", headers=member_headers, json={"is_cancel": True}
         )).json()
         self.assertEqual(first["status"], "draft")
+        self.assertNotIn("cancel_count", first)
+        self.assertNotIn("total_members", first)
         second = (await self.client.post(
             f"/api/events/{event_id}/cancel-request", headers=owner_headers, json={"is_cancel": True}
         )).json()
@@ -166,8 +168,9 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         await self.client.post(base+'/cancel-request',headers=gh,json={'is_cancel':True})
         await self.client.post(base+'/membership',headers=gh,json={'decision':'declined'})
         counts = (await self.client.get(base+'/cancel-status',headers=oh)).json()
-        self.assertEqual(counts['cancel_count'],0)
-        self.assertEqual(counts['total_members'],1)
+        self.assertNotIn('cancel_count',counts)
+        self.assertNotIn('total_members',counts)
+        self.assertNotEqual(counts['status'],'cancelled')
         final = await self.client.post(base+'/finalize',headers=oh,json={'final_time':'2026-12-04T09:00:00Z','final_location':'Kampus','final_activity':'Demo'})
         self.assertEqual(final.status_code,200)
         edit = await self.client.patch(base,headers=oh,json={'name':'Changed'})
