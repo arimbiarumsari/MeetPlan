@@ -58,3 +58,4 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .hooray-emoji{font-size:3rem}
 @keyframes hooray-pop{from{transform:scale(.7);opacity:0}}
 .hooray-note{padding:.8rem 1rem;border-radius:.8rem;background:var(--mint);color:var(--navy)}
+.duration-field{display:grid;gap:.45rem}.duration-label{font-size:.86rem;font-weight:700}.duration-row{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.duration-row label{font-weight:600}

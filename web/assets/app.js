@@ -107,10 +107,25 @@ function renderEvents() {
 }
 
 function openEventDialog() { $("#event-dialog").showModal(); }
+// Durasi acara disimpan dalam menit, ditampilkan sebagai jam dan menit.
+function formatDuration(minutes) {
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  if (!hours) return `${rest} menit`;
+  return rest ? `${hours} jam ${rest} menit` : `${hours} jam`;
+}
+function readDuration(hoursId, minutesId) {
+  const hours = Number($(hoursId).value || 0), minutes = Number($(minutesId).value || 0);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || minutes < 0 || minutes > 59) throw new Error("Isi jam dan menit dengan bilangan bulat, menit 0 sampai 59.");
+  const total = hours * 60 + minutes;
+  if (total < 15 || total > 1440) throw new Error("Durasi minimal 15 menit dan maksimal 24 jam.");
+  return total;
+}
+
 async function createEvent(event) {
   event.preventDefault();
   try {
-    const created = await api("/api/events", { method: "POST", body: JSON.stringify({ name: $("#event-name").value, description: $("#event-description").value, duration_minutes: Number($("#event-duration").value) }) });
+    const duration = readDuration("#event-hours", "#event-minutes");
+    const created = await api("/api/events", { method: "POST", body: JSON.stringify({ name: $("#event-name").value, description: $("#event-description").value, duration_minutes: duration }) });
     $("#event-dialog").close(); event.target.reset(); await loadEvents(); await openEvent(created.event_id); toast("Acara berhasil dibuat");
   } catch (error) { toast(error.message, true); }
 }
@@ -126,7 +141,7 @@ async function openEvent(eventId) {
 
 function renderEventHeader() {
   const event = state.currentEvent;
-  $("#event-header").innerHTML = `<div><span class="status ${event.status}">${statusLabel(event.status)}</span><h1>${escapeHtml(event.name)}</h1><p>${escapeHtml(event.description || "Tambahkan deskripsi agar semua anggota memahami tujuan acara.")}</p></div><div class="info-card"><small>Durasi</small><strong>${event.duration_minutes} menit</strong><small>${event.member_count} peserta</small></div>`;
+  $("#event-header").innerHTML = `<div><span class="status ${event.status}">${statusLabel(event.status)}</span><h1>${escapeHtml(event.name)}</h1><p>${escapeHtml(event.description || "Tambahkan deskripsi agar semua anggota memahami tujuan acara.")}</p></div><div class="info-card"><small>Durasi</small><strong>${formatDuration(event.duration_minutes)}</strong><small>${event.member_count} peserta</small></div>`;
   $("#page-title").textContent = event.name;
 }
 
@@ -206,7 +221,7 @@ async function renderRecommendations() {
   const items = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">SMART SCHEDULER</span><h3>Kandidat waktu terbaik</h3><p class="muted">Skor 1,0 berarti seluruh peserta tersedia.</p></div>${state.currentEvent.is_organizer ? `<button id="calculate-times" class="btn btn-primary">Hitung ulang</button>` : ""}</div><div class="list">${items.length ? items.map((item, index) => `<div class="list-item"><div><strong>#${index + 1} · ${formatDate(item.slot)}</strong><p>${item.available_count} available · ${item.tentative_count} tentative</p></div><span class="score">${Math.round(item.score * 100)}%</span></div>`).join("") : `<div class="empty-state"><h3>Belum ada kandidat</h3><p>Isi availability, lalu hitung rekomendasi.</p></div>`}</div>`;
   $("#calculate-times")?.addEventListener("click", async () => { try { await api(`/api/events/${state.currentEvent.event_id}/recommendations`, { method: "POST" }); toast("Rekomendasi diperbarui"); await renderRecommendations(); } catch (error) { toast(error.message, true); } });
-  $("#event-content .muted").textContent = `Rekomendasi memeriksa seluruh ${state.currentEvent.duration_minutes} menit. Available berbobot 1, tentatif 0,5; busy dan waktu tanpa respons tidak dipilih.`;
+  $("#event-content .muted").textContent = `Rekomendasi memeriksa seluruh durasi ${formatDuration(state.currentEvent.duration_minutes)}. Available berbobot 1, tentatif 0,5; busy dan waktu tanpa respons tidak dipilih.`;
   if (!["draft", "active"].includes(state.currentEvent.status)) $("#calculate-times")?.remove();
 }
 
@@ -348,9 +363,9 @@ async function renderSettings() {
     $("#leave-event").disabled = !["draft", "active"].includes(item.status);
     $("#leave-event").onclick = async () => { if (confirm("Keluar dari acara ini?")) await answerInvitation("declined"); }; return;
   }
-  $("#event-content").innerHTML = `<h3>Pengaturan acara</h3><form id="settings-form" class="form-stack"><label>Nama acara<input id="settings-name" required minlength="2" maxlength="150" value="${escapeHtml(item.name)}"></label><label>Deskripsi<textarea id="settings-description" maxlength="2000">${escapeHtml(item.description)}</textarea></label><label>Durasi menit<input id="settings-duration" type="number" min="15" max="1440" required value="${item.duration_minutes}"></label><button class="btn btn-primary">Simpan perubahan</button></form><hr><p>Menghapus acara juga menghapus respons dan suara seluruh peserta.</p><button id="delete-event" class="btn btn-secondary danger">Hapus acara</button>`;
+  $("#event-content").innerHTML = `<h3>Pengaturan acara</h3><form id="settings-form" class="form-stack"><label>Nama acara<input id="settings-name" required minlength="2" maxlength="150" value="${escapeHtml(item.name)}"></label><label>Deskripsi<textarea id="settings-description" maxlength="2000">${escapeHtml(item.description)}</textarea></label><div class="duration-field"><span class="duration-label">Durasi</span><div class="duration-row"><label>Jam<input id="settings-hours" type="number" min="0" max="24" step="1" required value="${Math.floor(item.duration_minutes / 60)}"></label><label>Menit<input id="settings-minutes" type="number" min="0" max="59" step="1" required value="${item.duration_minutes % 60}"></label></div><small class="muted">Minimal 15 menit, maksimal 24 jam.</small></div><button class="btn btn-primary">Simpan perubahan</button></form><hr><p>Menghapus acara juga menghapus respons dan suara seluruh peserta.</p><button id="delete-event" class="btn btn-secondary danger">Hapus acara</button>`;
   if (!["draft", "active"].includes(item.status)) $$("input, textarea, button", $("#settings-form")).forEach(node => node.disabled = true);
-  $("#settings-form").onsubmit = async event => { event.preventDefault(); try { state.currentEvent = await api(`/api/events/${item.event_id}`, { method: "PATCH", body: JSON.stringify({ name: $("#settings-name").value, description: $("#settings-description").value, duration_minutes: Number($("#settings-duration").value) }) }); renderEventHeader(); await loadEvents(); toast("Perubahan tersimpan. Hitung ulang rekomendasi waktu."); } catch(error) { toast(error.message, true); } };
+  $("#settings-form").onsubmit = async event => { event.preventDefault(); try { const duration = readDuration("#settings-hours", "#settings-minutes"); state.currentEvent = await api(`/api/events/${item.event_id}`, { method: "PATCH", body: JSON.stringify({ name: $("#settings-name").value, description: $("#settings-description").value, duration_minutes: duration }) }); renderEventHeader(); await loadEvents(); toast("Perubahan tersimpan. Hitung ulang rekomendasi waktu."); } catch(error) { toast(error.message, true); } };
   $("#delete-event").onclick = async () => { if (!confirm(`Hapus acara “${item.name}” beserta seluruh respons?`)) return; try { await api(`/api/events/${item.event_id}`, {method:"DELETE"}); await loadEvents(); showView("events"); toast("Acara dihapus"); } catch(error) { toast(error.message,true); } };
 }
 

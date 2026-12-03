@@ -44,6 +44,24 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
     def auth(token: str):
         return {"Authorization": f"Bearer {token}"}
 
+    async def test_custom_duration_limits(self):
+        # Durasi bebas dalam menit: 15 menit sampai 24 jam.
+        owner = await self.register("Aston", "aston.durasi@example.com")
+        headers = self.auth(owner["token"])
+        for minutes, expected in ((95, 201), (15, 201), (1440, 201), (14, 422), (1441, 422)):
+            response = await self.client.post(
+                "/api/events",
+                headers=headers,
+                json={"name": f"Durasi {minutes}", "duration_minutes": minutes},
+            )
+            self.assertEqual(response.status_code, expected, f"{minutes} menit: {response.text}")
+        event_id = (await self.client.post(
+            "/api/events", headers=headers, json={"name": "Ubah durasi", "duration_minutes": 60}
+        )).json()["event_id"]
+        updated = await self.client.patch(f"/api/events/{event_id}", headers=headers, json={"duration_minutes": 135})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["duration_minutes"], 135)
+
     async def test_complete_event_planning_flow(self):
         organizer = await self.register("Bintang", "bintang@example.com")
         member = await self.register("Arimbi", "arimbi@example.com")
