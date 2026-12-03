@@ -1,0 +1,2 @@
+"""MeetPlan web application package."""
+

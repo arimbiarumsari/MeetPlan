@@ -1,6 +1,17 @@
 # MeetPlan
 
-## Project Senior Project TI
+## Final presentation
+
+- [Demo guide](demo-guide.html)
+- [VM deployment and network architecture](deployment.html)
+- [AI evaluation](ai-evaluation.html)
+- [Lean Canvas](lean-canvas.html)
+
+The functioning app runs on the group's IaaS VM; the public app address will be
+added after deployment. This GitHub Pages site documents the project. See branch
+`544012` for the current application implementation.
+
+## About MeetPlan
 
 **Kelompok 25**
 
@@ -389,61 +400,5 @@ ERD digunakan untuk menggambarkan struktur data dan hubungan antarentitas yang d
 - Satu polling memiliki banyak pilihan.
 - Satu pilihan polling dapat menerima banyak vote.
 - Satu event dapat memiliki banyak cancel request.
-
----
-
-# 7. Low-Fidelity Wireframe
-
-Low-fidelity wireframe dibuat untuk menggambarkan struktur dan alur antarmuka MeetPlan sebelum masuk ke tahap desain visual.
-
-Wireframe mencakup beberapa halaman utama:
-
-1. Login / Register
-   ![Login](images/Login.png)
-2. Dashboard
-   ![Dashboard](images/Dashboard.png)
-3. My Events
-   ![MyEvents](images/My_Events.png)
-4. Event Overview
-   ![EventOverview](images/Event_Overview.png)
-5. Event Availability
-   ![EventAvailability](images/Event_Availability.png)
-6. Event Members
-    ![EventMembers](images/Event_Members.png)
-7. Event Settings
-    ![EventSettings](images/Event_Settings.png)
-
----
-
-## 8. Gantt Chart
-
-Pengembangan MeetPlan menggunakan metodologi Agile yang dibagi menjadi tiga sprint. Setiap sprint mencakup proses planning, development, testing, review, dan retrospective.
-
-**Keterangan:** ■ = kegiatan dilakukan pada pertemuan tersebut.
-
-| Kegiatan / Sprint | P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 | P9 | P10 | P11 | P12 |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Sprint 1 – Foundation** | | | | | | | | | | | | |
-| Sprint Planning & Requirement | ■ | | | | | | | | | | |
-| Use Case & Functional Requirement | ■ | ■ | | | | | | | | | |
-| ERD & System Design | | ■ | ■ | | | | | | | | |
-| Low-Fidelity Wireframe | | ■ | ■ | | | | | | | | |
-| Prototype / Increment 1 | | | ■ | | | | | | | | |
-| Testing & Sprint Review 1 | | | | ■ | | | | | | | | |
-| **Sprint 2 – Core Features** | | | | | | | | | | | | |
-| Sprint Planning 2 | | | | ■ | | | | | | | |
-| Database & Backend Development | | | | | ■ | ■ | | | | | |
-| Availability & Time Candidate | | | | | ■ | ■ | ■ | | | | |
-| Polling & Voting | | | | | | ■ | ■ | | | | |
-| Integration & Testing | | | | | | | ■ | | | | |
-| Sprint Review & Retrospective 2 | | | | | | | | ■ | | | |
-| **Sprint 3 – Completion & Release** | | | | | | | | | | | | |
-| Sprint Planning 3 | | | | | | | | ■ | | | | |
-| Anonymous Cancel | | | | | | | | ■ | ■ | | | |
-| Event Finalization & Summary | | | | | | | | ■ | ■ | | | |
-| Frontend–Backend Integration | | | | | | | | | ■ | ■ | | |
-| System Testing & Bug Fixing | | | | | | | | | | ■ | ■ | |
-| Final Sprint Review & Retrospective | | | | | | | | | | | | ■ |
-| Deployment & Documentation | | | | | | | | | | | | ■ |
 
 ---

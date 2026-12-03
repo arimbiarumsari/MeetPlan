@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="MeetPlan membantu kelompok menemukan waktu, tempat, dan aktivitas terbaik untuk bertemu.">
+  <title>MeetPlan — Rencanakan pertemuan tanpa ribet</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <section id="auth-screen" class="auth-shell">
+    <div class="auth-story">
+      <a class="brand brand-light" href="#" aria-label="MeetPlan home"><span class="brand-mark">M</span><span>MeetPlan</span></a>
+      <div class="story-content">
+        <span class="eyebrow">PLAN LESS. MEET MORE.</span>
+        <h1>Satu tempat untuk menemukan waktu yang cocok bagi semua.</h1>
+        <p>Gabungkan availability, rekomendasi waktu, polling tempat, dan keputusan pembatalan anonim dalam satu alur.</p>
+        <div class="story-proof">
+          <div><strong>3 status</strong><span>Available, tentative, busy</span></div>
+          <div><strong>100% transparan</strong><span>Skor rekomendasi dapat dijelaskan</span></div>
+        </div>
+      </div>
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-card">
+        <div class="mobile-brand brand"><span class="brand-mark">M</span><span>MeetPlan</span></div>
+        <span class="eyebrow ink">SELAMAT DATANG</span>
+        <h2 id="auth-title">Masuk ke akunmu</h2>
+        <p id="auth-copy" class="muted">Lanjutkan merencanakan waktu bersama tim.</p>
+        <form id="auth-form" class="form-stack">
+          <label id="name-field" class="hidden">Nama lengkap<input id="auth-name" autocomplete="name" placeholder="Nama kamu"></label>
+          <label>Email<input id="auth-email" type="email" autocomplete="email" required placeholder="nama@email.com"></label>
+          <label>Kata sandi<input id="auth-password" type="password" autocomplete="current-password" required minlength="8" placeholder="Minimal 8 karakter"></label>
+          <button class="btn btn-primary btn-block" type="submit"><span id="auth-action">Masuk</span><span aria-hidden="true">→</span></button>
+        </form>
+        <p class="switch-copy"><span id="switch-question">Belum punya akun?</span> <button id="auth-switch" class="text-button">Daftar sekarang</button></p>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">M</span><span>MeetPlan</span></div>
+      <nav class="sidebar-nav" aria-label="Navigasi utama">
+        <button class="nav-item active" data-view="dashboard"><span>⌂</span>Dashboard</button>
+        <button class="nav-item" data-view="events"><span>◫</span>Semua Acara</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="user-chip"><span id="user-avatar" class="avatar">MP</span><div><strong id="user-name">Pengguna</strong><span id="user-email">email</span></div></div>
+        <button id="logout-button" class="nav-item danger"><span>↪</span>Keluar</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="mobile-menu" class="icon-button" aria-label="Buka menu">☰</button>
+        <div><span class="eyebrow ink">MEETPLAN WORKSPACE</span><h2 id="page-title">Dashboard</h2></div>
+        <button id="new-event-button" class="btn btn-primary">＋ Acara Baru</button>
+      </header>
+
+      <section id="dashboard-view" class="view">
+        <div class="hero-card">
+          <div><span class="pill pill-light">Waktunya berkumpul</span><h1>Temukan momen terbaik,<br>tanpa obrolan yang berantakan.</h1><p>Mulai acara, undang teman, lalu biarkan MeetPlan membantu mengambil keputusan.</p><button id="hero-create" class="btn btn-light">Buat acara pertama →</button></div>
+          <div class="hero-visual" aria-hidden="true"><div class="calendar-card"><span>NOV</span><strong>28</strong><small>Jumat</small></div><div class="avatar-stack"><i>A</i><i>B</i><i>C</i><i>+2</i></div></div>
+        </div>
+        <div class="section-heading"><div><span class="eyebrow ink">RINGKASAN</span><h3>Acara kamu</h3></div><button class="text-button" data-view-link="events">Lihat semua →</button></div>
+        <div id="event-grid" class="event-grid"></div>
+      </section>
+
+      <section id="events-view" class="view hidden">
+        <div class="section-heading"><div><span class="eyebrow ink">SEMUA ACARA</span><h3>Rencana timmu</h3></div><div class="filter-row"><button class="chip active" data-filter="all">Semua</button><button class="chip" data-filter="active">Aktif</button><button class="chip" data-filter="finalized">Final</button></div></div>
+        <div id="all-event-grid" class="event-grid"></div>
+      </section>
+
+      <section id="event-view" class="view hidden">
+        <button id="back-events" class="text-button back-button">← Kembali ke acara</button>
+        <div id="event-header" class="event-header"></div>
+        <div class="workspace-layout">
+          <nav id="event-tabs" class="event-tabs" aria-label="Bagian acara">
+            <button class="active" data-tab="overview">Ringkasan</button><button data-tab="availability">Ketersediaan</button><button data-tab="recommendations">Waktu</button><button data-tab="polls">Polling</button><button data-tab="members">Anggota</button><button data-tab="cancel">Pengen Cancel</button><button data-tab="finalize">Finalisasi</button><button data-tab="settings">Pengaturan</button>
+          </nav>
+          <div id="event-content" class="event-content"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="event-dialog" class="dialog">
+    <form id="event-form" method="dialog" class="dialog-card">
+      <div class="dialog-head"><div><span class="eyebrow ink">ACARA BARU</span><h2>Mulai rencana bersama</h2></div><button type="button" class="icon-button dialog-close">×</button></div>
+      <label>Nama acara<input id="event-name" required maxlength="150" placeholder="Contoh: Sprint retrospective"></label>
+      <label>Deskripsi<textarea id="event-description" rows="4" placeholder="Apa yang akan kalian lakukan?"></textarea></label>
+      <label>Durasi<select id="event-duration"><option value="30">30 menit</option><option value="60" selected>1 jam</option><option value="90">1,5 jam</option><option value="120">2 jam</option></select></label>
+      <div class="dialog-actions"><button type="button" class="btn btn-secondary dialog-close">Batal</button><button class="btn btn-primary" type="submit">Buat acara</button></div>
+    </form>
+  </dialog>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
