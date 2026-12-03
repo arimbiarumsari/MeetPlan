@@ -58,3 +58,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .hooray-emoji{font-size:3rem}
 @keyframes hooray-pop{from{transform:scale(.7);opacity:0}}
 .hooray-note{padding:.8rem 1rem;border-radius:.8rem;background:var(--mint);color:var(--navy)}
+.brand-logo {
+    width: 2.25rem;
+    height: 2.25rem;
+    object-fit: contain
+}
+.empty-state p {
+    margin-left: auto;
+    margin-right: auto
+}
