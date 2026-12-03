@@ -1,6 +1,7 @@
 # Local GitHub CLI authentication (never commit credentials)
 .local-gh-config/
 .local-azure-config/
+.env
 
 # Locally installed tools
 .tools/

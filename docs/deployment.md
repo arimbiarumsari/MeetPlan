@@ -3,9 +3,9 @@
 The application and proxy run on the same Linux VM. SQLite persists in a Docker
 volume. No managed database, load balancer or additional data disk is required.
 The team 25 VM was created on 3 December 2026 in `Resource_Group_25-27`.
-The initial public health check returned HTTP 200 at
-`http://40.74.68.168/api/health`. This is HTTP until a hostname and TLS are
-configured; use demonstration accounts only until then.
+The public site is
+`https://meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com/`.
+Its health endpoint returned HTTP 200 over HTTPS on 3 December 2026.
 
 ## Azure DTETI configuration
 
@@ -28,23 +28,24 @@ cd MeetPlan
 bash deploy/bootstrap.sh
 ```
 
-Open `http://PUBLIC_IP` from another device. Check `/api/health`. The proxy uses
-port 80 by default. For automatic public HTTPS, point an owned domain's DNS A
-record to the VM and run:
+Open the HTTPS address above from another device. Check `/api/health`. The VM
+has an Azure DNS label on its one Standard public IP. A root `.env` file sets
+`SITE_ADDRESS=meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com`; the
+bootstrap script loads it. For another domain, point its DNS A record to the VM
+and run:
 
 ```bash
 SITE_ADDRESS=meetplan.your-domain.example sudo -E docker compose -f deploy/compose.yml up -d
 ```
 
 Replace the example domain with the actual domain. Caddy needs ports 80 and 443
-reachable for certificate issuance. HTTP on a public IP is suitable only for
-non-sensitive demonstration accounts; use HTTPS for real credentials.
+reachable for certificate issuance. Use the HTTPS address for login.
 
 ## Verify and maintain
 
 ```bash
 sudo docker compose -f deploy/compose.yml logs --tail=100
-curl --fail http://PUBLIC_IP/api/health
+curl --fail https://meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com/api/health
 sudo docker compose -f deploy/compose.yml restart
 sudo bash deploy/backup.sh /tmp/meetplan-backup.db
 ```

@@ -224,7 +224,21 @@ async function renderPlaces() {
     catch (error) { toast(error.message, true); }
   }));
   $("#place-poll")?.addEventListener("click", async () => {
-    const options = [...new Set([selected.name, ...placeState.candidates.values()].map(place => typeof place === "string" ? place : place.name))].slice(0, 10);
+    const options = [selected.name];
+    const categories = new Set();
+    const alternatives = [...placeState.candidates.values()].filter(place => place.osm_id !== selected.osm_id);
+    for (const place of alternatives) {
+      if (options.length >= 4) break;
+      if (categories.has(place.category) || options.includes(place.name)) continue;
+      options.push(place.name);
+      categories.add(place.category);
+    }
+    if (options.length < 2) {
+      for (const place of alternatives) {
+        if (options.length >= 4) break;
+        if (!options.includes(place.name)) options.push(place.name);
+      }
+    }
     if (options.length < 2) { toast("Cari sedikitnya satu alternatif tempat sebelum membuat polling.", true); return; }
     try { await api(`/api/events/${event.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: "Pilih lokasi pertemuan", poll_type: "location", options }) }); toast("Polling lokasi dibuat"); state.tab = "polls"; await renderTab(); }
     catch (error) { toast(error.message, true); }
