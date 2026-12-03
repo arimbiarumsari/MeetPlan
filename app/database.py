@@ -101,6 +101,15 @@ CREATE TABLE IF NOT EXISTS cancel_requests (
     PRIMARY KEY(event_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS selected_places (
+    event_id TEXT PRIMARY KEY REFERENCES events(event_id) ON DELETE CASCADE,
+    osm_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    map_url TEXT NOT NULL,
+    selected_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_organizer ON events(organizer_id);
 CREATE INDEX IF NOT EXISTS idx_members_user ON event_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_availability_event ON availability(event_id);

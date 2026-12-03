@@ -17,6 +17,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.database import connect, initialize, transaction
 from app.security import hash_password, new_token, verify_password
 from app.scheduling import rank_intervals, utc
+from app.places import rank_places, search_places
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +159,16 @@ class PollInput(BaseModel):
     title: str = Field(min_length=2, max_length=150)
     poll_type: Literal["location", "activity"]
     options: list[str] = Field(min_length=2, max_length=10)
+
+
+class PlaceSearchInput(BaseModel):
+    area: str = Field(min_length=3, max_length=120)
+    seen_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class PlaceSelectInput(BaseModel):
+    area: str = Field(min_length=3, max_length=120)
+    osm_id: str = Field(min_length=3, max_length=60)
 
 
 class VoteInput(BaseModel):
@@ -438,6 +449,57 @@ async def get_recommendations(event_id: str, user=Depends(current_user)):
         event_access(connection, event_id, user["user_id"])
         rows = connection.execute("SELECT * FROM time_candidates WHERE event_id = ? ORDER BY score DESC, slot", (event_id,)).fetchall()
         return [as_dict(row) for row in rows]
+
+
+@app.get("/api/events/{event_id}/selected-place")
+async def get_selected_place(event_id: str, user=Depends(current_user)):
+    with connect() as connection:
+        participant_access(connection, event_id, user["user_id"])
+        row = connection.execute("SELECT * FROM selected_places WHERE event_id = ?", (event_id,)).fetchone()
+        return as_dict(row)
+
+
+@app.post("/api/events/{event_id}/place-suggestions")
+async def place_suggestions(event_id: str, payload: PlaceSearchInput, user=Depends(current_user)):
+    with connect() as connection:
+        event = event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event)
+        agenda = (event["name"] + ". " + event["description"]).strip()
+    try:
+        places = await search_places(payload.area.strip(), agenda)
+        ranked = rank_places(agenda, places)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(503, "Layanan lokasi atau model AI belum tersedia. Coba lagi nanti atau masukkan lokasi manual.") from error
+    fresh = [place for place in ranked if place["osm_id"] not in payload.seen_ids]
+    return {"suggestions": fresh[:5], "remaining": max(0, len(fresh) - 5), "total": len(ranked),
+            "source": "© OpenStreetMap contributors · ODbL"}
+
+
+@app.post("/api/events/{event_id}/selected-place")
+async def select_place(event_id: str, payload: PlaceSelectInput, user=Depends(current_user)):
+    with connect() as connection:
+        event = event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event)
+        agenda = (event["name"] + ". " + event["description"]).strip()
+    try:
+        places = await search_places(payload.area.strip(), agenda)
+    except Exception as error:
+        raise HTTPException(503, "Layanan lokasi sedang tidak tersedia") from error
+    place = next((item for item in places if item["osm_id"] == payload.osm_id), None)
+    if not place:
+        raise HTTPException(400, "Tempat tidak ditemukan dalam hasil area tersebut")
+    with transaction() as connection:
+        require_open(event_access(connection, event_id, user["user_id"], organizer=True))
+        connection.execute(
+            """INSERT INTO selected_places(event_id, osm_id, name, address, map_url, selected_at)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET
+               osm_id=excluded.osm_id, name=excluded.name, address=excluded.address,
+               map_url=excluded.map_url, selected_at=excluded.selected_at""",
+            (event_id, place["osm_id"], place["name"], place["address"], place["map_url"], now()),
+        )
+    return place
 
 
 @app.post("/api/events/{event_id}/polls", status_code=201)

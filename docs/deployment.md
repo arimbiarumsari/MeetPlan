@@ -2,15 +2,19 @@
 
 The application and proxy run on the same Linux VM. SQLite persists in a Docker
 volume. No managed database, load balancer or additional data disk is required.
-This package is prepared for deployment; it does not prove a remote VM exists.
+The team 25 VM was created on 3 December 2026 in `Resource_Group_25-27`.
+The initial public health check returned HTTP 200 at
+`http://40.74.68.168/api/health`. This is HTTP until a hostname and TLS are
+configured; use demonstration accounts only until then.
 
 ## Azure DTETI configuration
 
-Use exactly one VM in the assigned group: `reguler-kelompok-25` or
-`iup-kelompok-25`, `Standard_B2ls_v2`, Ubuntu Server LTS, one Standard SSD LRS or
+Use exactly one VM for team 25 in the shared resource group:
+`reguler-kelompok-25`, `Standard_B2ls_v2`, Ubuntu Server LTS, one Standard SSD LRS or
 Standard HDD LRS OS disk no larger than 32 GiB, and one Standard SKU public IP.
-Use a standard NSG. Allow TCP 80/443 publicly and SSH 22 only from the operator's
-IP. Do not add NAT Gateway, Load Balancer, Application Gateway or Azure Firewall.
+Use a standard NSG. Allow TCP 80/443 publicly. SSH is currently closed; if
+enabled, restrict port 22 to the operator's IP. Do not add NAT Gateway, Load
+Balancer, Application Gateway or Azure Firewall.
 The course permits starting this VM from 3 December for the 4 December 2026
 presentation. Coordinate shutdown with the assistants after assessment.
 
@@ -47,8 +51,7 @@ sudo bash deploy/backup.sh /tmp/meetplan-backup.db
 
 Confirm that an event created before restart remains visible afterward. Save
 the backup outside the VM before teardown. Never run `down -v` unless you intend
-to remove application data. The bootstrap script has not been executed on your
-cloud account yet; account access and a VM are still required.
+to remove application data. The initial bootstrap completed on the team 25 VM.
 
 ## Network architecture
 

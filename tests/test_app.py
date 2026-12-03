@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -205,6 +206,32 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(closed.status_code,409)
         cancellation = await self.client.post(base+'/cancel-request',headers=headers,json={'is_cancel':True})
         self.assertEqual(cancellation.json()['status'],'cancelled')
+
+    async def test_place_suggestions_selection_and_refresh(self):
+        owner = await self.register('Place Owner', 'place-owner@example.com')
+        guest = await self.register('Place Guest', 'place-guest@example.com')
+        oh, gh = self.auth(owner['token']), self.auth(guest['token'])
+        event = (await self.client.post('/api/events', headers=oh, json={'name':'Diskusi tugas', 'description':'Presentasi kelompok'})).json()
+        base = f"/api/events/{event['event_id']}"
+        places = [
+            {'osm_id': f'node/{number}', 'name': f'Tempat {number}', 'address':'Sleman',
+             'category':'cafe', 'map_url':f'https://www.openstreetmap.org/node/{number}'}
+            for number in range(1, 8)
+        ]
+        with patch('app.main.search_places', new_callable=AsyncMock, return_value=places), \
+             patch('app.main.rank_places', return_value=places):
+            denied = await self.client.post(base+'/place-suggestions', headers=gh, json={'area':'Sleman'})
+            self.assertEqual(denied.status_code, 403)
+            first = await self.client.post(base+'/place-suggestions', headers=oh, json={'area':'Sleman'})
+            self.assertEqual(len(first.json()['suggestions']), 5)
+            seen = [place['osm_id'] for place in first.json()['suggestions']]
+            second = await self.client.post(base+'/place-suggestions', headers=oh, json={'area':'Sleman','seen_ids':seen})
+            self.assertEqual([place['osm_id'] for place in second.json()['suggestions']], ['node/6','node/7'])
+            chosen = await self.client.post(base+'/selected-place', headers=oh, json={'area':'Sleman','osm_id':'node/2'})
+            self.assertEqual(chosen.status_code, 200, chosen.text)
+            self.assertEqual((await self.client.get(base+'/selected-place', headers=oh)).json()['name'], 'Tempat 2')
+            forged = await self.client.post(base+'/selected-place', headers=oh, json={'area':'Sleman','osm_id':'node/99'})
+            self.assertEqual(forged.status_code, 400)
 
 
 if __name__ == "__main__":

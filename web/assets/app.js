@@ -1,4 +1,5 @@
 const state = { token: localStorage.getItem("meetplan_token"), user: null, events: [], currentEvent: null, tab: "overview", filter: "all", authMode: "login" };
+const placeState = { area: "", shown: [], seen: new Set(), candidates: new Map() };
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -116,6 +117,7 @@ async function createEvent(event) {
 
 async function openEvent(eventId) {
   try {
+    if (state.currentEvent?.event_id !== eventId) { placeState.area = ""; placeState.shown = []; placeState.seen.clear(); placeState.candidates.clear(); }
     state.currentEvent = await api(`/api/events/${eventId}`);
     state.tab = "overview";
     renderEventHeader(); showView("event"); await renderTab();
@@ -130,7 +132,7 @@ function renderEventHeader() {
 
 async function renderTab() {
   $$("#event-tabs button").forEach(button => button.classList.toggle("active", button.dataset.tab === state.tab));
-  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, polls: renderPolls, members: renderMembers, cancel: renderCancel, finalize: renderFinalize, settings: renderSettings };
+  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, places: renderPlaces, polls: renderPolls, members: renderMembers, cancel: renderCancel, finalize: renderFinalize, settings: renderSettings };
   if (state.currentEvent.membership_status === "invited" && state.tab !== "overview") {
     $("#event-content").innerHTML = '<div class="empty-state"><h3>Terima undangan terlebih dahulu</h3><p>Buka Ringkasan untuk menerima atau menolak undangan.</p></div>'; return;
   }
@@ -208,6 +210,40 @@ async function renderRecommendations() {
   if (!["draft", "active"].includes(state.currentEvent.status)) $("#calculate-times")?.remove();
 }
 
+async function renderPlaces() {
+  const event = state.currentEvent;
+  const selected = await api(`/api/events/${event.event_id}/selected-place`);
+  const editable = event.is_organizer && ["draft", "active"].includes(event.status);
+  const selectedMarkup = selected ? `<div class="selected-place"><span class="eyebrow ink">TEMPAT DIPILIH ORGANIZER</span><h4>${escapeHtml(selected.name)}</h4><p>${escapeHtml(selected.address)}</p><a href="${escapeHtml(selected.map_url)}" target="_blank" rel="noopener noreferrer">Lihat di OpenStreetMap ↗</a>${editable ? `<button id="place-poll" class="btn btn-secondary">Jadikan pilihan polling</button>` : ""}</div>` : "";
+  const cards = placeState.shown.map(place => `<article class="place-card"><div><span class="state-badge">${escapeHtml(place.category.replaceAll("_", " "))}</span><h4>${escapeHtml(place.name)}</h4><p>${escapeHtml(place.address)}</p><small>${escapeHtml(place.reason)} · cocok dengan agenda menurut model lokal</small></div><div class="place-actions"><a href="${escapeHtml(place.map_url)}" target="_blank" rel="noopener noreferrer">Lihat peta ↗</a><button class="btn btn-primary" data-choose-place="${escapeHtml(place.osm_id)}" ${editable ? "" : "disabled"}>Pilih</button></div></article>`).join("");
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">REKOMENDASI TEMPAT</span><h3>Tempat untuk agenda ini</h3><p class="muted">Model AI lokal mencocokkan agenda dengan jenis tempat. Lokasi berasal dari OpenStreetMap; periksa ketersediaan tempat sebelum memutuskan.</p></div></div>${selectedMarkup}${editable ? `<form id="place-search-form" class="place-search"><label>Kota atau area pencarian<input id="place-area" required minlength="3" maxlength="120" value="${escapeHtml(placeState.area)}" placeholder="Contoh: Sleman, Yogyakarta, Indonesia"></label><button class="btn btn-primary">Cari tempat</button></form>` : ""}<div class="place-results">${cards || `<div class="empty-state"><h4>Belum ada saran tempat</h4><p>${editable ? "Masukkan area, lalu cari tempat untuk agenda acara." : "Organizer belum mencari tempat."}</p></div>`}</div>${editable && placeState.seen.size ? `<button id="place-refresh" class="btn btn-secondary">↻ Saran lain</button>` : ""}<p class="place-attribution">Data tempat © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> (ODbL).</p>`;
+  $("#place-search-form")?.addEventListener("submit", async e => { e.preventDefault(); placeState.area = $("#place-area").value.trim(); placeState.seen.clear(); placeState.candidates.clear(); await loadPlaceSuggestions(); });
+  $("#place-refresh")?.addEventListener("click", loadPlaceSuggestions);
+  $$('[data-choose-place]').forEach(button => button.addEventListener("click", async () => {
+    try { await api(`/api/events/${event.event_id}/selected-place`, { method: "POST", body: JSON.stringify({ area: placeState.area, osm_id: button.dataset.choosePlace }) }); toast("Tempat pilihan tersimpan"); await renderPlaces(); }
+    catch (error) { toast(error.message, true); }
+  }));
+  $("#place-poll")?.addEventListener("click", async () => {
+    const options = [...new Set([selected.name, ...placeState.candidates.values()].map(place => typeof place === "string" ? place : place.name))].slice(0, 10);
+    if (options.length < 2) { toast("Cari sedikitnya satu alternatif tempat sebelum membuat polling.", true); return; }
+    try { await api(`/api/events/${event.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: "Pilih lokasi pertemuan", poll_type: "location", options }) }); toast("Polling lokasi dibuat"); state.tab = "polls"; await renderTab(); }
+    catch (error) { toast(error.message, true); }
+  });
+}
+
+async function loadPlaceSuggestions() {
+  const button = $("#place-refresh") || $("#place-search-form button");
+  if (button) button.disabled = true;
+  try {
+    const result = await api(`/api/events/${state.currentEvent.event_id}/place-suggestions`, { method: "POST", body: JSON.stringify({ area: placeState.area, seen_ids: [...placeState.seen] }) });
+    if (!result.suggestions.length) { toast("Belum ada saran baru di area ini. Coba area lain."); return; }
+    placeState.shown = result.suggestions;
+    for (const place of result.suggestions) { placeState.seen.add(place.osm_id); placeState.candidates.set(place.osm_id, place); }
+    await renderPlaces();
+  } catch (error) { toast(error.message, true); }
+  finally { if (button?.isConnected) button.disabled = false; }
+}
+
 async function renderPolls() {
   const polls = await api(`/api/events/${state.currentEvent.event_id}/polls`);
   const form = state.currentEvent.is_organizer ? `<details class="info-card"><summary><strong>＋ Buat polling baru</strong></summary><form id="poll-form" class="form-stack"><label>Judul<input id="poll-title" required placeholder="Pilih tempat makan"></label><label>Jenis<select id="poll-type"><option value="location">Lokasi</option><option value="activity">Aktivitas</option></select></label><label>Pilihan (pisahkan dengan koma)<input id="poll-options" required placeholder="Kafe A, Kafe B, Kafe C"></label><button class="btn btn-primary">Buat polling</button></form></details>` : "";
@@ -242,7 +278,8 @@ async function renderFinalize() {
   if (!["draft", "active"].includes(state.currentEvent.status)) { $("#event-content").innerHTML = '<div class="empty-state">Keputusan acara sudah ditetapkan. Lihat Ringkasan untuk hasilnya.</div>'; return; }
   if (!state.currentEvent.is_organizer) { $("#event-content").innerHTML = `<div class="empty-state"><h3>Finalisasi oleh organizer</h3><p>Hasil akhir akan tampil setelah organizer menetapkannya.</p></div>`; return; }
   const candidates = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
-  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">FINALISASI</span><h3>Tetapkan rencana akhir</h3></div></div><form id="finalize-form" class="form-stack"><label>Kandidat waktu<select id="final-candidate"><option value="">Masukkan waktu manual</option>${candidates.map(item => `<option value="${item.candidate_id}">${formatDate(item.slot)} · ${Math.round(item.score * 100)}%</option>`).join("")}</select></label><label>Waktu manual<input id="final-time" type="datetime-local"></label><label>Lokasi<input id="final-location" required placeholder="Nama tempat atau alamat"></label><label>Aktivitas<input id="final-activity" required placeholder="Agenda utama"></label><button class="btn btn-primary">Finalisasi acara</button></form>`;
+  const selectedPlace = await api(`/api/events/${state.currentEvent.event_id}/selected-place`);
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">FINALISASI</span><h3>Tetapkan rencana akhir</h3></div></div><form id="finalize-form" class="form-stack"><label>Kandidat waktu<select id="final-candidate"><option value="">Masukkan waktu manual</option>${candidates.map(item => `<option value="${item.candidate_id}">${formatDate(item.slot)} · ${Math.round(item.score * 100)}%</option>`).join("")}</select></label><label>Waktu manual<input id="final-time" type="datetime-local"></label><label>Lokasi<input id="final-location" required value="${escapeHtml(selectedPlace?.name || "")}" placeholder="Nama tempat atau alamat"></label><label>Aktivitas<input id="final-activity" required placeholder="Agenda utama"></label><button class="btn btn-primary">Finalisasi acara</button></form>`;
   $("#finalize-form").addEventListener("submit", finalizeEvent);
 }
 async function finalizeEvent(event) { event.preventDefault(); const manual = $("#final-time").value; try { const result = await api(`/api/events/${state.currentEvent.event_id}/finalize`, { method: "POST", body: JSON.stringify({ candidate_id: $("#final-candidate").value || null, final_time: manual ? new Date(manual).toISOString() : null, final_location: $("#final-location").value, final_activity: $("#final-activity").value }) }); state.currentEvent = { ...state.currentEvent, ...result }; renderEventHeader(); toast("Acara berhasil difinalisasi"); state.tab = "overview"; await renderTab(); await loadEvents(); } catch (error) { toast(error.message, true); } }
