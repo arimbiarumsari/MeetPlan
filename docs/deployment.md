@@ -4,7 +4,7 @@ The application and proxy run on the same Linux VM. SQLite persists in a Docker
 volume. No managed database, load balancer or additional data disk is required.
 The team 25 VM was created on 3 December 2026 in `Resource_Group_25-27`.
 The public site is
-`https://meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com/`.
+`https://meetplan.japanwest.cloudapp.azure.com/`.
 Its health endpoint returned HTTP 200 over HTTPS on 3 December 2026.
 
 ## Azure DTETI configuration
@@ -30,7 +30,7 @@ bash deploy/bootstrap.sh
 
 Open the HTTPS address above from another device. Check `/api/health`. The VM
 has an Azure DNS label on its one Standard public IP. A root `.env` file sets
-`SITE_ADDRESS=meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com`; the
+`SITE_ADDRESS=meetplan.japanwest.cloudapp.azure.com`; the
 bootstrap script loads it. For another domain, point its DNS A record to the VM
 and run:
 
@@ -45,7 +45,7 @@ reachable for certificate issuance. Use the HTTPS address for login.
 
 ```bash
 sudo docker compose -f deploy/compose.yml logs --tail=100
-curl --fail https://meetplan-kelompok-25-2026.japanwest.cloudapp.azure.com/api/health
+curl --fail https://meetplan.japanwest.cloudapp.azure.com/api/health
 sudo docker compose -f deploy/compose.yml restart
 sudo bash deploy/backup.sh /tmp/meetplan-backup.db
 ```
