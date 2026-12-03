@@ -8,8 +8,7 @@
 - [Lean Canvas](lean-canvas.html)
 
 The functioning app runs on the group's IaaS VM; the public app address will be
-added after deployment. This GitHub Pages site documents the project. See branch
-`544012` for the current application implementation.
+added after deployment. This GitHub Pages site documents the project.
 
 ## About MeetPlan
 
@@ -324,40 +323,7 @@ Secara lebih spesifik, MeetPlan bertujuan untuk:
 
 ---
 
-# 4. Use Case Diagram
-
-Use Case Diagram MeetPlan menggambarkan interaksi antara dua aktor utama, yaitu **Member** dan **Event Organizer**.
-
-![Use Case Diagram](images/Use_Case.png)
-
-### Aktor
-
-**Member**
-
-Member dapat:
-
-- Login / Register.
-- Melihat acara.
-- Mengisi ketersediaan.
-- Menentukan status ketersediaan.
-- Melihat kandidat waktu.
-- Vote tempat atau kegiatan.
-- Mengajukan "Pengen Cancel".
-- Melihat ringkasan acara.
-
-**Event Organizer**
-
-Event Organizer merupakan turunan dari Member dan memiliki seluruh kemampuan Member, ditambah kemampuan:
-
-- Membuat acara.
-- Mengundang member.
-- Membuat polling.
-- Melihat hasil polling.
-- Melakukan finalisasi acara.
-
----
-
-# 5. Functional Requirements
+# 4. Functional Requirements
 
 | ID | Functional Requirement | Deskripsi |
 |---|---|---|
@@ -377,38 +343,5 @@ Event Organizer merupakan turunan dari Member dan memiliki seluruh kemampuan Mem
 | FR-14 | Memproses pembatalan | Sistem dapat menentukan apakah acara perlu dibatalkan berdasarkan pilihan anggota. |
 | FR-15 | Finalisasi acara | Event Organizer dapat menetapkan hasil akhir acara. |
 | FR-16 | Melihat ringkasan | Member dapat melihat informasi akhir acara. |
-
----
-
-# 6. Entity Relationship Diagram
-
-ERD digunakan untuk menggambarkan struktur data dan hubungan antarentitas yang dibutuhkan oleh MeetPlan.
-
-![Entity Relationship Diagram](images/ERD_MeetPlan.png)
-
-### Entitas Utama
-
-- **USER** — menyimpan informasi pengguna.
-- **EVENT** — menyimpan informasi acara.
-- **EVENT_MEMBER** — menghubungkan user dengan event.
-- **AVAILABILITY** — menyimpan ketersediaan anggota.
-- **TIME_CANDIDATE** — menyimpan kandidat waktu.
-- **POLL** — menyimpan informasi polling.
-- **POLL_OPTION** — menyimpan pilihan pada polling.
-- **VOTE** — menyimpan suara pengguna.
-- **CANCEL_REQUEST** — menyimpan permintaan pembatalan acara.
-
-### Relasi Utama
-
-- Satu user dapat menjadi organizer dari banyak event.
-- Satu event memiliki satu organizer.
-- Satu user dapat mengikuti banyak event.
-- Satu event dapat memiliki banyak member.
-- Satu event dapat memiliki banyak data availability.
-- Satu event dapat memiliki banyak kandidat waktu.
-- Satu event dapat memiliki banyak polling.
-- Satu polling memiliki banyak pilihan.
-- Satu pilihan polling dapat menerima banyak vote.
-- Satu event dapat memiliki banyak cancel request.
 
 ---
