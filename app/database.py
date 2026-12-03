@@ -138,4 +138,7 @@ def transaction():
 def initialize() -> None:
     with transaction() as connection:
         connection.executescript(SCHEMA)
+        columns = {row[1] for row in connection.execute('PRAGMA table_info(availability)')}
+        if 'end_slot' not in columns:
+            connection.execute('ALTER TABLE availability ADD COLUMN end_slot TEXT')
 

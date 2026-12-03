@@ -1,5 +1,10 @@
 # AI and Cloud Engineering
 
+The integrated web app now uses `app/scheduling.py` to evaluate complete
+availability intervals for the event duration before applying these ranking
+rules. See [AI evaluation](ai-evaluation.md) for the current implementation and
+test cases. The standalone service below remains a single-slot baseline.
+
 ## Automatic meeting-time recommendation
 
 The scheduler in `services/scheduler` provides an explainable baseline for
@@ -55,5 +60,6 @@ The service uses only the Python standard library and is packaged in a
 non-root Docker container listening on the platform-provided `PORT`. The
 `Scheduler CI` workflow runs unit tests and builds the image for every relevant
 change on branch `544012` and for pull requests. This prepares the service for
-a managed container platform such as Cloud Run without committing credentials
-or selecting a production cloud project prematurely.
+container hosting. For the final course requirement, deploy the complete app
+on an IaaS VM using [the single-VM deployment guide](deployment.md). A local
+container build is not evidence that the application has been hosted remotely.

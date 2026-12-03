@@ -42,7 +42,24 @@ python -m unittest discover -s tests -v
 - View the final event summary
 - Responsive browser interface and container health check
 
-## Team
+## Final presentation readiness
+
+- [VM deployment and network architecture](docs/deployment.md)
+- [Live demo sequence and slide outline](docs/demo-guide.md)
+- [Rule-based AI and reproducible evaluation](docs/ai-evaluation.md)
+- [Lean Canvas hypotheses](docs/lean-canvas.md)
+
+Availability now accepts start/end intervals; recommendations check the full
+meeting duration, including busy overlaps and missing responses. Existing
+single-slot records are migrated without deletion and treated as one meeting-
+length window. Use explicit ranges for new entries.
+
+The application is prepared for single-VM hosting. Public deployment is pending
+cloud access. The UI includes event settings, membership exit, interval deletion,
+readable validation and closed-event controls. Polls close on finalization;
+unanimous cancellation remains possible after finalization.
+
+## Team members
 
 - Muhammad Bintang Hidayatullah Marbun — 24/544012/TK/60468
 - Arimbi Arum Sari — 24/541867/TK/60129

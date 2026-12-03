@@ -18,7 +18,8 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && state.token) logout(false);
-    throw new Error(data.detail || "Permintaan gagal");
+    const detail = Array.isArray(data.detail) ? data.detail.map(item => `${item.loc?.slice(1).join(" / ") || "Input"}: ${item.msg}`).join("; ") : data.detail;
+    throw new Error(typeof detail === "string" ? detail : "Permintaan gagal. Periksa input lalu coba lagi.");
   }
   return data;
 }
@@ -64,6 +65,10 @@ async function startApp() {
     $("#user-email").textContent = state.user.email;
     $("#user-avatar").textContent = initials(state.user.name);
     await loadEvents();
+    const today = new Date();
+    $(".calendar-card span").textContent = today.toLocaleDateString("id-ID", { month: "short" });
+    $(".calendar-card strong").textContent = today.getDate();
+    $(".calendar-card small").textContent = today.toLocaleDateString("id-ID", { weekday: "long" });
     showView("dashboard");
   } catch { logout(false); }
 }
@@ -125,7 +130,10 @@ function renderEventHeader() {
 
 async function renderTab() {
   $$("#event-tabs button").forEach(button => button.classList.toggle("active", button.dataset.tab === state.tab));
-  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, polls: renderPolls, members: renderMembers, cancel: renderCancel, finalize: renderFinalize };
+  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, polls: renderPolls, members: renderMembers, cancel: renderCancel, finalize: renderFinalize, settings: renderSettings };
+  if (state.currentEvent.membership_status === "invited" && state.tab !== "overview") {
+    $("#event-content").innerHTML = '<div class="empty-state"><h3>Terima undangan terlebih dahulu</h3><p>Buka Ringkasan untuk menerima atau menolak undangan.</p></div>'; return;
+  }
   try { await handlers[state.tab](); } catch (error) { $("#event-content").innerHTML = `<div class="empty-state"><h3>Tidak dapat memuat bagian ini</h3><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
@@ -155,13 +163,49 @@ async function renderAvailability() {
   const entries = await api(`/api/events/${state.currentEvent.event_id}/availability`);
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">AVAILABILITY</span><h3>Kapan kamu bisa hadir?</h3><p class="muted">Semua anggota perlu mengisi slot yang sama agar dapat dinilai.</p></div></div><form id="availability-form" class="inline-form"><label>Waktu<input id="availability-slot" type="datetime-local" required></label><label>Status<select id="availability-state"><option value="available">Available</option><option value="tentative">Tentative</option><option value="busy">Busy</option></select></label><button class="btn btn-primary">Simpan</button></form><div class="section-heading"><h3>Respons anggota</h3></div><div class="list">${entries.length ? entries.map(item => `<div class="list-item"><div><strong>${escapeHtml(item.name)}</strong><p>${formatDate(item.slot)}</p></div><span class="state-badge ${item.state}">${item.state}</span></div>`).join("") : `<div class="empty-state">Belum ada availability.</div>`}</div>`;
   $("#availability-form").addEventListener("submit", saveAvailability);
+  const editable = ["draft", "active"].includes(state.currentEvent.status);
+  $("#availability-form").classList.toggle("hidden", !editable);
+  $("#availability-form label").childNodes[0].textContent = "Mulai";
+  const endLabel = document.createElement("label");
+  endLabel.innerHTML = 'Selesai<input id="availability-end" type="datetime-local" required>';
+  $("#availability-form").insertBefore(endLabel, $("#availability-form").children[1]);
+  $("#availability-slot").addEventListener("change", () => {
+    if (!$("#availability-end").value) {
+      const end = new Date(new Date($("#availability-slot").value).getTime() + state.currentEvent.duration_minutes * 60000);
+      $("#availability-end").value = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+    }
+  });
+  $("#event-content .muted").textContent = "Isi rentang waktu dalam zona waktu perangkatmu. Busy selalu menghalangi rekomendasi; tentatif masih dapat dipilih. Kamu dapat memperbarui atau menghapus jadwalmu.";
+  $$(".list-item", $("#event-content")).forEach((node, index) => {
+    const item = entries[index];
+    $("p", node).textContent = `${formatDate(item.slot)} — ${formatDate(item.end_slot || new Date(new Date(item.slot).getTime() + state.currentEvent.duration_minutes * 60000).toISOString())}`;
+    if (editable && item.user_id === state.user.user_id) {
+      const button = document.createElement("button"); button.className = "text-button danger"; button.textContent = "Hapus";
+      button.addEventListener("click", async () => { try { await api(`/api/events/${state.currentEvent.event_id}/availability/${item.availability_id}`, { method: "DELETE" }); await renderAvailability(); toast("Ketersediaan dihapus"); } catch (error) { toast(error.message, true); } });
+      node.append(button);
+    }
+  });
+  if (entries.length) {
+    const board = document.createElement("div"); board.className = "schedule-board";
+    board.innerHTML = '<h3>Kalender respons</h3><p class="muted">Rentang jadwal seluruh peserta, dikelompokkan per hari.</p>';
+    const days = new Map();
+    entries.forEach(item => { const day = new Date(item.slot).toLocaleDateString("id-ID", { weekday:"long", day:"numeric", month:"long" }); if (!days.has(day)) days.set(day, []); days.get(day).push(item); });
+    for (const [day, items] of days) {
+      const section = document.createElement("section"); section.className = "schedule-day";
+      section.innerHTML = `<h4>${escapeHtml(day)}</h4>${items.map(item => `<div class="schedule-entry ${item.state}"><strong>${escapeHtml(item.name)}</strong><span>${new Date(item.slot).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})} – ${item.end_slot ? new Date(item.end_slot).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}) : "selesai"}</span><small>${item.state}</small></div>`).join("")}`;
+      board.append(section);
+    }
+    $("#event-content").append(board);
+  }
 }
-async function saveAvailability(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/availability`, { method: "POST", body: JSON.stringify({ slot: new Date($("#availability-slot").value).toISOString(), state: $("#availability-state").value }) }); toast("Availability tersimpan"); await renderAvailability(); } catch (error) { toast(error.message, true); } }
+async function saveAvailability(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/availability`, { method: "POST", body: JSON.stringify({ slot: new Date($("#availability-slot").value).toISOString(), end_slot: new Date($("#availability-end").value).toISOString(), state: $("#availability-state").value }) }); toast("Availability tersimpan"); await renderAvailability(); } catch (error) { toast(error.message, true); } }
 
 async function renderRecommendations() {
   const items = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">SMART SCHEDULER</span><h3>Kandidat waktu terbaik</h3><p class="muted">Skor 1,0 berarti seluruh peserta tersedia.</p></div>${state.currentEvent.is_organizer ? `<button id="calculate-times" class="btn btn-primary">Hitung ulang</button>` : ""}</div><div class="list">${items.length ? items.map((item, index) => `<div class="list-item"><div><strong>#${index + 1} · ${formatDate(item.slot)}</strong><p>${item.available_count} available · ${item.tentative_count} tentative</p></div><span class="score">${Math.round(item.score * 100)}%</span></div>`).join("") : `<div class="empty-state"><h3>Belum ada kandidat</h3><p>Isi availability, lalu hitung rekomendasi.</p></div>`}</div>`;
   $("#calculate-times")?.addEventListener("click", async () => { try { await api(`/api/events/${state.currentEvent.event_id}/recommendations`, { method: "POST" }); toast("Rekomendasi diperbarui"); await renderRecommendations(); } catch (error) { toast(error.message, true); } });
+  $("#event-content .muted").textContent = `Rekomendasi memeriksa seluruh ${state.currentEvent.duration_minutes} menit. Available berbobot 1, tentatif 0,5; busy dan waktu tanpa respons tidak dipilih.`;
+  if (!["draft", "active"].includes(state.currentEvent.status)) $("#calculate-times")?.remove();
 }
 
 async function renderPolls() {
@@ -170,15 +214,20 @@ async function renderPolls() {
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">POLLING</span><h3>Ambil keputusan bersama</h3></div></div>${form}<div class="list" style="margin-top:1rem">${polls.length ? polls.map(pollMarkup).join("") : `<div class="empty-state">Belum ada polling.</div>`}</div>`;
   $("#poll-form")?.addEventListener("submit", createPoll);
   $$('[data-vote]').forEach(button => button.addEventListener("click", () => castVote(button.dataset.poll, button.dataset.vote)));
+  if (!["draft", "active"].includes(state.currentEvent.status)) {
+    $("#poll-form")?.closest("details").remove();
+    $$('[data-vote]').forEach(button => button.disabled = true);
+  }
 }
 function pollMarkup(poll) { const total = poll.options.reduce((sum, option) => sum + option.votes, 0); return `<article class="poll"><span class="state-badge">${poll.poll_type}</span><h3>${escapeHtml(poll.title)}</h3><div class="poll-options">${poll.options.map(option => `<div class="poll-option"><button class="${option.selected ? "selected" : ""}" data-poll="${poll.poll_id}" data-vote="${option.option_id}"><strong>${escapeHtml(option.label)}</strong><div class="progress"><span style="width:${total ? option.votes / total * 100 : 0}%"></span></div></button><span>${option.votes}</span></div>`).join("")}</div></article>`; }
-async function createPoll(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: $("#poll-title").value, poll_type: $("#poll-type").value, options: $("#poll-options").value.split(",") }) }); toast("Polling dibuat"); await renderPolls(); } catch (error) { toast(error.message, true); } }
+async function createPoll(event) { event.preventDefault(); try { const options = [...new Set($("#poll-options").value.split(",").map(value => value.trim()).filter(Boolean))]; if (options.length < 2 || options.length > 10) throw new Error("Isi 2–10 pilihan unik, dipisahkan dengan koma. Contoh: Kampus, Kafe"); await api(`/api/events/${state.currentEvent.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: $("#poll-title").value, poll_type: $("#poll-type").value, options }) }); toast("Polling dibuat"); await renderPolls(); } catch (error) { toast(error.message, true); } }
 async function castVote(pollId, optionId) { try { await api(`/api/polls/${pollId}/vote`, { method: "POST", body: JSON.stringify({ option_id: optionId }) }); toast("Suara tersimpan"); await renderPolls(); } catch (error) { toast(error.message, true); } }
 
 async function renderMembers() {
   const members = await api(`/api/events/${state.currentEvent.event_id}/members`);
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">ANGGOTA</span><h3>Siapa yang ikut?</h3></div></div>${state.currentEvent.is_organizer ? `<form id="invite-form" class="inline-form" style="grid-template-columns:1fr auto"><label>Email anggota<input id="invite-email" type="email" required placeholder="teman@email.com"></label><button class="btn btn-primary">Kirim undangan</button></form>` : ""}<div class="list" style="margin-top:1rem">${members.map(member => `<div class="list-item"><div style="display:flex;align-items:center;gap:.7rem"><span class="avatar">${initials(member.name)}</span><div><strong>${escapeHtml(member.name)}</strong><p>${escapeHtml(member.email || "Organizer acara")}</p></div></div><span class="state-badge">${member.status}</span></div>`).join("")}</div>`;
   $("#invite-form")?.addEventListener("submit", inviteMember);
+  if (!["draft", "active"].includes(state.currentEvent.status)) $("#invite-form")?.remove();
 }
 async function inviteMember(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/invite`, { method: "POST", body: JSON.stringify({ email: $("#invite-email").value }) }); toast("Undangan dikirim"); await renderMembers(); } catch (error) { toast(error.message, true); } }
 
@@ -186,9 +235,11 @@ async function renderCancel() {
   const info = await api(`/api/events/${state.currentEvent.event_id}/cancel-status`); const percent = info.total_members ? info.cancel_count / info.total_members * 100 : 0;
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">PENGEN CANCEL</span><h3>Keputusan privat, hasil kolektif</h3></div></div><div class="cancel-card"><p class="muted">Identitas pemilih tidak pernah ditampilkan. Acara hanya dibatalkan jika seluruh peserta memilih cancel.</p><div class="cancel-meter" style="--progress:${percent}%"><strong>${info.cancel_count}/${info.total_members}</strong></div><button id="cancel-choice" class="btn ${info.my_choice ? "btn-secondary" : "btn-primary"}">${info.my_choice ? "Batalkan pilihan cancel" : "Saya pengen cancel"}</button><p class="muted">Status acara: <strong>${statusLabel(info.status)}</strong></p></div>`;
   $("#cancel-choice").addEventListener("click", async () => { try { const result = await api(`/api/events/${state.currentEvent.event_id}/cancel-request`, { method: "POST", body: JSON.stringify({ is_cancel: !info.my_choice }) }); state.currentEvent.status = result.status; renderEventHeader(); toast("Pilihan anonim diperbarui"); await renderCancel(); } catch (error) { toast(error.message, true); } });
+  if (info.status === "cancelled") $("#cancel-choice").disabled = true;
 }
 
 async function renderFinalize() {
+  if (!["draft", "active"].includes(state.currentEvent.status)) { $("#event-content").innerHTML = '<div class="empty-state">Keputusan acara sudah ditetapkan. Lihat Ringkasan untuk hasilnya.</div>'; return; }
   if (!state.currentEvent.is_organizer) { $("#event-content").innerHTML = `<div class="empty-state"><h3>Finalisasi oleh organizer</h3><p>Hasil akhir akan tampil setelah organizer menetapkannya.</p></div>`; return; }
   const candidates = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">FINALISASI</span><h3>Tetapkan rencana akhir</h3></div></div><form id="finalize-form" class="form-stack"><label>Kandidat waktu<select id="final-candidate"><option value="">Masukkan waktu manual</option>${candidates.map(item => `<option value="${item.candidate_id}">${formatDate(item.slot)} · ${Math.round(item.score * 100)}%</option>`).join("")}</select></label><label>Waktu manual<input id="final-time" type="datetime-local"></label><label>Lokasi<input id="final-location" required placeholder="Nama tempat atau alamat"></label><label>Aktivitas<input id="final-activity" required placeholder="Agenda utama"></label><button class="btn btn-primary">Finalisasi acara</button></form>`;
@@ -209,6 +260,19 @@ function wireEvents() {
   $("#back-events").addEventListener("click", () => showView("events"));
   $$("#event-tabs button").forEach(button => button.addEventListener("click", async () => { state.tab = button.dataset.tab; await renderTab(); }));
   $$("[data-filter]").forEach(button => button.addEventListener("click", () => { state.filter = button.dataset.filter; $$("[data-filter]").forEach(item => item.classList.toggle("active", item === button)); renderEvents(); }));
+}
+
+async function renderSettings() {
+  const item = state.currentEvent;
+  if (!item.is_organizer) {
+    $("#event-content").innerHTML = '<h3>Keanggotaan</h3><p>Keluar akan menghapus ketersediaan dan suara milikmu.</p><button id="leave-event" class="btn btn-secondary">Keluar dari acara</button>';
+    $("#leave-event").disabled = !["draft", "active"].includes(item.status);
+    $("#leave-event").onclick = async () => { if (confirm("Keluar dari acara ini?")) await answerInvitation("declined"); }; return;
+  }
+  $("#event-content").innerHTML = `<h3>Pengaturan acara</h3><form id="settings-form" class="form-stack"><label>Nama acara<input id="settings-name" required minlength="2" maxlength="150" value="${escapeHtml(item.name)}"></label><label>Deskripsi<textarea id="settings-description" maxlength="2000">${escapeHtml(item.description)}</textarea></label><label>Durasi menit<input id="settings-duration" type="number" min="15" max="1440" required value="${item.duration_minutes}"></label><button class="btn btn-primary">Simpan perubahan</button></form><hr><p>Menghapus acara juga menghapus respons dan suara seluruh peserta.</p><button id="delete-event" class="btn btn-secondary danger">Hapus acara</button>`;
+  if (!["draft", "active"].includes(item.status)) $$("input, textarea, button", $("#settings-form")).forEach(node => node.disabled = true);
+  $("#settings-form").onsubmit = async event => { event.preventDefault(); try { state.currentEvent = await api(`/api/events/${item.event_id}`, { method: "PATCH", body: JSON.stringify({ name: $("#settings-name").value, description: $("#settings-description").value, duration_minutes: Number($("#settings-duration").value) }) }); renderEventHeader(); await loadEvents(); toast("Perubahan tersimpan. Hitung ulang rekomendasi waktu."); } catch(error) { toast(error.message, true); } };
+  $("#delete-event").onclick = async () => { if (!confirm(`Hapus acara “${item.name}” beserta seluruh respons?`)) return; try { await api(`/api/events/${item.event_id}`, {method:"DELETE"}); await loadEvents(); showView("events"); toast("Acara dihapus"); } catch(error) { toast(error.message,true); } };
 }
 
 wireEvents();

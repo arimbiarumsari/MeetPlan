@@ -8,6 +8,7 @@ on:
       - "web/**"
       - "services/**"
       - "tests/**"
+      - "deploy/**"
       - "requirements.txt"
       - "Dockerfile"
       - "docker-compose.yml"
@@ -18,6 +19,7 @@ on:
       - "web/**"
       - "services/**"
       - "tests/**"
+      - "deploy/**"
       - "requirements.txt"
       - "Dockerfile"
 
@@ -41,4 +43,12 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build production container
         run: docker build -t meetplan:${{ github.sha }} .
+      - name: Validate single VM deployment
+        run: |
+          docker compose -f deploy/compose.yml config --quiet
+          docker run --rm -e SITE_ADDRESS=:80 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Check frontend syntax and deployment scripts
+        run: |
+          node --check web/assets/app.js
+          bash -n deploy/bootstrap.sh deploy/backup.sh
 

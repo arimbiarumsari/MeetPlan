@@ -148,6 +148,64 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    async def test_invitation_lifecycle_and_closed_event(self):
+        owner = await self.register('Host', 'host-lifecycle@example.com')
+        guest = await self.register('Guest', 'guest-lifecycle@example.com')
+        oh, gh = self.auth(owner['token']), self.auth(guest['token'])
+        event = (await self.client.post('/api/events', headers=oh, json={'name':'Lifecycle'})).json()
+        base = f"/api/events/{event['event_id']}"
+        await self.client.post(base+'/invite',headers=oh,json={'email':guest['user']['email']})
+        denied = await self.client.post(base+'/cancel-request',headers=gh,json={'is_cancel':True})
+        self.assertEqual(denied.status_code,403)
+        await self.client.post(base+'/membership',headers=gh,json={'decision':'joined'})
+        duplicate = await self.client.post(base+'/invite',headers=oh,json={'email':guest['user']['email']})
+        self.assertEqual(duplicate.status_code,409)
+        invalid = await self.client.post(base+'/availability',headers=gh,json={'slot':'2026-12-04T10:00:00Z','end_slot':'2026-12-04T09:00:00Z','state':'available'})
+        self.assertEqual(invalid.status_code,400)
+        await self.client.post(base+'/cancel-request',headers=gh,json={'is_cancel':True})
+        await self.client.post(base+'/membership',headers=gh,json={'decision':'declined'})
+        counts = (await self.client.get(base+'/cancel-status',headers=oh)).json()
+        self.assertEqual(counts['cancel_count'],0)
+        self.assertEqual(counts['total_members'],1)
+        final = await self.client.post(base+'/finalize',headers=oh,json={'final_time':'2026-12-04T09:00:00Z','final_location':'Kampus','final_activity':'Demo'})
+        self.assertEqual(final.status_code,200)
+        edit = await self.client.patch(base,headers=oh,json={'name':'Changed'})
+        self.assertEqual(edit.status_code,409)
+
+    async def test_availability_crud_and_candidate_invalidation(self):
+        user = await self.register('Intervals', 'intervals@example.com')
+        headers = self.auth(user['token'])
+        event = (await self.client.post('/api/events',headers=headers,json={'name':'Interval meeting','duration_minutes':60})).json()
+        base = f"/api/events/{event['event_id']}"
+        await self.client.post(base+'/availability',headers=headers,json={'slot':'2026-12-04T09:00:00Z','end_slot':'2026-12-04T11:00:00Z','state':'available'})
+        result = await self.client.post(base+'/recommendations',headers=headers)
+        self.assertEqual(len(result.json()['recommendations']),5)
+        await self.client.patch(base,headers=headers,json={'duration_minutes':120})
+        self.assertEqual((await self.client.get(base+'/recommendations',headers=headers)).json(),[])
+        rows = (await self.client.get(base+'/availability',headers=headers)).json()
+        deleted = await self.client.delete(base+'/availability/'+rows[0]['availability_id'],headers=headers)
+        self.assertEqual(deleted.status_code,204)
+
+    async def test_poll_validation_vote_change_and_finalization(self):
+        host = await self.register('Poll Host', 'poll-host@example.com')
+        headers = self.auth(host['token'])
+        event = (await self.client.post('/api/events',headers=headers,json={'name':'Polling lifecycle'})).json()
+        base = f"/api/events/{event['event_id']}"
+        invalid = await self.client.post(base+'/polls',headers=headers,json={'title':'Lokasi','poll_type':'location','options':['Kampus']})
+        self.assertEqual(invalid.status_code,422)
+        poll = (await self.client.post(base+'/polls',headers=headers,json={'title':'Lokasi','poll_type':'location','options':['Kampus','Kafe']})).json()
+        options = (await self.client.get(base+'/polls',headers=headers)).json()[0]['options']
+        for option in options:
+            response = await self.client.post(f"/api/polls/{poll['poll_id']}/vote",headers=headers,json={'option_id':option['option_id']})
+            self.assertEqual(response.status_code,200)
+        result = (await self.client.get(base+'/polls',headers=headers)).json()[0]
+        self.assertEqual(sum(option['votes'] for option in result['options']),1)
+        await self.client.post(base+'/finalize',headers=headers,json={'final_time':'2026-12-04T09:00:00Z','final_location':'Kampus','final_activity':'Demo'})
+        closed = await self.client.post(f"/api/polls/{poll['poll_id']}/vote",headers=headers,json={'option_id':options[0]['option_id']})
+        self.assertEqual(closed.status_code,409)
+        cancellation = await self.client.post(base+'/cancel-request',headers=headers,json={'is_cancel':True})
+        self.assertEqual(cancellation.json()['status'],'cancelled')
+
 
 if __name__ == "__main__":
     unittest.main()

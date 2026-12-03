@@ -16,7 +16,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 from app.database import connect, initialize, transaction
 from app.security import hash_password, new_token, verify_password
-from services.scheduler.recommender import ParticipantAvailability, rank_meeting_slots
+from app.scheduling import rank_intervals, utc
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +99,24 @@ def event_payload(connection, row, user_id: str) -> dict:
     return data
 
 
+def participant_access(connection, event_id, user_id):
+    event = event_access(connection, event_id, user_id)
+    if event['organizer_id'] != user_id:
+        member = connection.execute('SELECT status FROM event_members WHERE event_id = ? AND user_id = ?', (event_id, user_id)).fetchone()
+        if not member or member['status'] != 'joined':
+            raise HTTPException(403, 'Terima undangan terlebih dahulu')
+    return event
+
+
+def require_open(event):
+    if event['status'] not in ('draft', 'active'):
+        raise HTTPException(409, 'Acara sudah final atau dibatalkan')
+
+
+def invalidate_candidates(connection, event_id):
+    connection.execute('DELETE FROM time_candidates WHERE event_id = ?', (event_id,))
+
+
 class RegisterInput(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr
@@ -132,6 +150,7 @@ class MembershipInput(BaseModel):
 
 class AvailabilityInput(BaseModel):
     slot: datetime
+    end_slot: datetime | None = None
     state: Literal["available", "tentative", "busy"]
 
 
@@ -252,7 +271,10 @@ async def update_event(event_id: str, payload: EventUpdate, user=Depends(current
     if not fields:
         raise HTTPException(400, "Tidak ada perubahan")
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event_access(connection, event_id, user["user_id"], organizer=True))
+        if 'name' in fields:
+            fields['name'] = require_text(fields['name'], 'Nama acara')
+        invalidate_candidates(connection, event_id)
         columns = ", ".join(f"{name} = ?" for name in fields)
         connection.execute(f"UPDATE events SET {columns} WHERE event_id = ?", (*fields.values(), event_id))
         row = connection.execute("SELECT * FROM events WHERE event_id = ?", (event_id,)).fetchone()
@@ -287,12 +309,15 @@ async def members(event_id: str, user=Depends(current_user)):
 @app.post("/api/events/{event_id}/invite", status_code=201)
 async def invite(event_id: str, payload: InviteInput, user=Depends(current_user)):
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event_access(connection, event_id, user["user_id"], organizer=True))
         invitee = connection.execute("SELECT * FROM users WHERE email = ?", (payload.email.lower(),)).fetchone()
         if not invitee:
             raise HTTPException(404, "Pengguna dengan email tersebut belum terdaftar")
         if invitee["user_id"] == user["user_id"]:
             raise HTTPException(400, "Organizer sudah menjadi peserta")
+        existing = connection.execute('SELECT status FROM event_members WHERE event_id = ? AND user_id = ?', (event_id, invitee['user_id'])).fetchone()
+        if existing and existing['status'] in ('joined', 'invited'):
+            raise HTTPException(409, 'Pengguna sudah bergabung atau memiliki undangan')
         connection.execute(
             "INSERT INTO event_members(event_id, user_id, status) VALUES (?, ?, 'invited') ON CONFLICT(event_id, user_id) DO UPDATE SET status = 'invited'",
             (event_id, invitee["user_id"]),
@@ -303,6 +328,10 @@ async def invite(event_id: str, payload: InviteInput, user=Depends(current_user)
 @app.post("/api/events/{event_id}/membership")
 async def membership(event_id: str, payload: MembershipInput, user=Depends(current_user)):
     with transaction() as connection:
+        event = connection.execute('SELECT * FROM events WHERE event_id = ?', (event_id,)).fetchone()
+        if not event:
+            raise HTTPException(404, 'Acara tidak ditemukan')
+        require_open(event)
         member = connection.execute("SELECT * FROM event_members WHERE event_id = ? AND user_id = ?", (event_id, user["user_id"])).fetchone()
         if not member:
             raise HTTPException(404, "Undangan tidak ditemukan")
@@ -310,6 +339,11 @@ async def membership(event_id: str, payload: MembershipInput, user=Depends(curre
             "UPDATE event_members SET status = ?, joined_at = ? WHERE event_id = ? AND user_id = ?",
             (payload.decision, now() if payload.decision == "joined" else None, event_id, user["user_id"]),
         )
+        invalidate_candidates(connection, event_id)
+        if payload.decision == 'declined':
+            for table in ('availability', 'cancel_requests'):
+                connection.execute(f'DELETE FROM {table} WHERE event_id = ? AND user_id = ?', (event_id, user['user_id']))
+            connection.execute('DELETE FROM votes WHERE user_id = ? AND poll_id IN (SELECT poll_id FROM polls WHERE event_id = ?)', (user['user_id'], event_id))
     return {"status": payload.decision}
 
 
@@ -319,7 +353,7 @@ async def get_availability(event_id: str, user=Depends(current_user)):
         event_access(connection, event_id, user["user_id"])
         rows = connection.execute(
             """
-            SELECT a.availability_id, a.user_id, u.name, a.slot, a.state, a.updated_at
+            SELECT a.availability_id, a.user_id, u.name, a.slot, a.end_slot, a.state, a.updated_at
             FROM availability a JOIN users u ON u.user_id = a.user_id
             WHERE a.event_id = ? ORDER BY a.slot, u.name
             """, (event_id,)
@@ -329,25 +363,46 @@ async def get_availability(event_id: str, user=Depends(current_user)):
 
 @app.post("/api/events/{event_id}/availability")
 async def set_availability(event_id: str, payload: AvailabilityInput, user=Depends(current_user)):
-    slot = payload.slot.replace(second=0, microsecond=0).isoformat()
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"])
+        event = participant_access(connection, event_id, user['user_id'])
+        require_open(event)
+        try:
+            start = utc(payload.slot)
+            end = utc(payload.end_slot) if payload.end_slot else start + timedelta(minutes=event['duration_minutes'])
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if end <= start or end - start > timedelta(days=7):
+            raise HTTPException(400, 'Waktu selesai harus setelah mulai dan rentang maksimal 7 hari')
+        slot = start.isoformat()
         availability_id = str(uuid4())
         connection.execute(
             """
-            INSERT INTO availability VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO availability(availability_id,event_id,user_id,slot,state,updated_at,end_slot) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(event_id, user_id, slot)
-            DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at
+            DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, end_slot = excluded.end_slot
             """,
-            (availability_id, event_id, user["user_id"], slot, payload.state, now()),
+            (availability_id, event_id, user["user_id"], slot, payload.state, now(), end.isoformat()),
         )
-    return {"event_id": event_id, "slot": slot, "state": payload.state}
+        invalidate_candidates(connection, event_id)
+    return {"event_id": event_id, "slot": slot, "end_slot": end.isoformat(), "state": payload.state}
+
+
+@app.delete('/api/events/{event_id}/availability/{availability_id}', status_code=204)
+async def delete_availability(event_id: str, availability_id: str, user=Depends(current_user)):
+    with transaction() as connection:
+        require_open(participant_access(connection, event_id, user['user_id']))
+        result = connection.execute('DELETE FROM availability WHERE availability_id = ? AND event_id = ? AND user_id = ?', (availability_id, event_id, user['user_id']))
+        if not result.rowcount:
+            raise HTTPException(404, 'Ketersediaan tidak ditemukan')
+        invalidate_candidates(connection, event_id)
+    return Response(status_code=204)
 
 
 @app.post("/api/events/{event_id}/recommendations")
 async def recommendations(event_id: str, user=Depends(current_user)):
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"])
+        event = event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event)
         people = connection.execute(
             """
             SELECT u.user_id, u.name FROM users u
@@ -357,15 +412,14 @@ async def recommendations(event_id: str, user=Depends(current_user)):
             WHERE m.event_id = ? AND m.status = 'joined'
             """, (event_id, event_id)
         ).fetchall()
-        entries = connection.execute("SELECT user_id, slot, state FROM availability WHERE event_id = ?", (event_id,)).fetchall()
+        entries = connection.execute("SELECT user_id, slot, end_slot, state FROM availability WHERE event_id = ?", (event_id,)).fetchall()
         by_user = {person["user_id"]: {} for person in people}
-        names = {person["user_id"]: person["name"] for person in people}
         for entry in entries:
             if entry["user_id"] in by_user:
                 by_user[entry["user_id"]][entry["slot"]] = entry["state"]
         if not entries:
             raise HTTPException(400, "Belum ada data ketersediaan")
-        ranked = rank_meeting_slots([ParticipantAvailability(names[uid], slots) for uid, slots in by_user.items()])
+        ranked = rank_intervals(list(by_user), entries, event['duration_minutes'])
         connection.execute("DELETE FROM time_candidates WHERE event_id = ?", (event_id,))
         result = []
         for item in ranked[:5]:
@@ -388,12 +442,12 @@ async def get_recommendations(event_id: str, user=Depends(current_user)):
 
 @app.post("/api/events/{event_id}/polls", status_code=201)
 async def create_poll(event_id: str, payload: PollInput, user=Depends(current_user)):
-    options = [option.strip() for option in payload.options if option.strip()]
+    options = list({option.strip().lower(): option.strip() for option in payload.options if option.strip()}.values())
     if len(set(option.lower() for option in options)) < 2:
         raise HTTPException(400, "Minimal dua pilihan unik diperlukan")
     poll_id = str(uuid4())
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"], organizer=True)
+        require_open(event_access(connection, event_id, user["user_id"], organizer=True))
         connection.execute("INSERT INTO polls VALUES (?, ?, ?, ?, 'open', ?)", (poll_id, event_id, require_text(payload.title, "Judul polling"), payload.poll_type, now()))
         for label in options:
             connection.execute("INSERT INTO poll_options VALUES (?, ?, ?)", (str(uuid4()), poll_id, label))
@@ -427,7 +481,7 @@ async def vote(poll_id: str, payload: VoteInput, user=Depends(current_user)):
         poll = connection.execute("SELECT * FROM polls WHERE poll_id = ?", (poll_id,)).fetchone()
         if not poll:
             raise HTTPException(404, "Polling tidak ditemukan")
-        event_access(connection, poll["event_id"], user["user_id"])
+        require_open(participant_access(connection, poll["event_id"], user["user_id"]))
         if poll["status"] != "open":
             raise HTTPException(409, "Polling sudah ditutup")
         option = connection.execute("SELECT 1 FROM poll_options WHERE option_id = ? AND poll_id = ?", (payload.option_id, poll_id)).fetchone()
@@ -443,15 +497,18 @@ async def vote(poll_id: str, payload: VoteInput, user=Depends(current_user)):
 @app.post("/api/events/{event_id}/cancel-request")
 async def cancel_request(event_id: str, payload: CancelInput, user=Depends(current_user)):
     with transaction() as connection:
-        event = event_access(connection, event_id, user["user_id"])
+        event = participant_access(connection, event_id, user["user_id"])
+        if event['status'] == 'cancelled':
+            raise HTTPException(409, 'Acara sudah dibatalkan')
         connection.execute(
             "INSERT INTO cancel_requests VALUES (?, ?, ?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET is_cancel = excluded.is_cancel, updated_at = excluded.updated_at",
             (event_id, user["user_id"], int(payload.is_cancel), now()),
         )
         participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
-        cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests WHERE event_id = ? AND is_cancel = 1", (event_id,)).fetchone()[0]
-        if participants > 0 and cancel_count == participants and event["status"] in ("draft", "active"):
+        cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id,event['organizer_id'])).fetchone()[0]
+        if participants > 0 and cancel_count == participants:
             connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
+            connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
         status_value = connection.execute("SELECT status FROM events WHERE event_id = ?", (event_id,)).fetchone()[0]
     return {"total_members": participants, "cancel_count": cancel_count, "status": status_value, "anonymous": True}
 
@@ -461,7 +518,7 @@ async def cancel_status(event_id: str, user=Depends(current_user)):
     with connect() as connection:
         event = event_access(connection, event_id, user["user_id"])
         participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
-        count = connection.execute("SELECT COUNT(*) FROM cancel_requests WHERE event_id = ? AND is_cancel = 1", (event_id,)).fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id,event['organizer_id'])).fetchone()[0]
         mine = connection.execute("SELECT is_cancel FROM cancel_requests WHERE event_id = ? AND user_id = ?", (event_id, user["user_id"])).fetchone()
         return {"total_members": participants, "cancel_count": count, "status": event["status"], "my_choice": bool(mine[0]) if mine else False, "anonymous": True}
 
@@ -469,8 +526,11 @@ async def cancel_status(event_id: str, user=Depends(current_user)):
 @app.post("/api/events/{event_id}/finalize")
 async def finalize(event_id: str, payload: FinalizeInput, user=Depends(current_user)):
     with transaction() as connection:
-        event_access(connection, event_id, user["user_id"], organizer=True)
-        final_time = payload.final_time.replace(second=0, microsecond=0).isoformat() if payload.final_time else None
+        require_open(event_access(connection, event_id, user["user_id"], organizer=True))
+        try:
+            final_time = utc(payload.final_time).isoformat() if payload.final_time else None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
         if payload.candidate_id:
             candidate = connection.execute("SELECT * FROM time_candidates WHERE candidate_id = ? AND event_id = ?", (payload.candidate_id, event_id)).fetchone()
             if not candidate:
@@ -483,6 +543,7 @@ async def finalize(event_id: str, payload: FinalizeInput, user=Depends(current_u
             "UPDATE events SET final_time = ?, final_location = ?, final_activity = ?, status = 'finalized' WHERE event_id = ?",
             (final_time, require_text(payload.final_location, "Lokasi"), require_text(payload.final_activity, "Aktivitas"), event_id),
         )
+        connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
     return {"event_id": event_id, "status": "finalized", "final_time": final_time, "final_location": payload.final_location, "final_activity": payload.final_activity}
 
 
