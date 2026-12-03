@@ -1,0 +1,10 @@
+#cloud-config
+package_update: true
+packages:
+  - git
+  - curl
+  - docker.io
+  - docker-compose-v2
+runcmd:
+  - [git, clone, --branch, '544012', 'https://github.com/arimbiarumsari/MeetPlan.git', /opt/meetplan]
+  - [bash, -lc, 'cd /opt/meetplan && bash deploy/bootstrap.sh']
