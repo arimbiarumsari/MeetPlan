@@ -39,6 +39,7 @@ python -m unittest discover -s tests -v
 - Create location/activity polls and cast one vote per member
 - Submit anonymous cancellation choices with unanimous cancellation
 - Group chat per event for joined members (polling every 3 seconds)
+- In-app notifications (bell) for invitations, cancelled events, and new chat messages
 - Polls for location, activity, or meeting time (time options from recommendations or entered manually)
 - Finalize time, location, and activity
 - View the final event summary

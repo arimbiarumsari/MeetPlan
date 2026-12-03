@@ -124,6 +124,18 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_event ON messages(event_id, message_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('invite', 'cancelled', 'chat')),
+    actor_name TEXT NOT NULL DEFAULT '',
+    message_count INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at, notification_id);
 """
 
 

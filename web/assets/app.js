@@ -66,6 +66,7 @@ async function startApp() {
     $("#user-email").textContent = state.user.email;
     $("#user-avatar").textContent = initials(state.user.name);
     await loadEvents();
+    startNotifications();
     const today = new Date();
     $(".calendar-card span").textContent = today.toLocaleDateString("id-ID", { month: "short" });
     $(".calendar-card strong").textContent = today.getDate();
@@ -76,6 +77,7 @@ async function startApp() {
 
 async function logout(remote = true) {
   stopChat();
+  stopNotifications();
   if (remote && state.token) await api("/api/auth/logout", { method: "POST" }).catch(() => {});
   state.token = null; state.user = null; localStorage.removeItem("meetplan_token");
   $("#app-shell").classList.add("hidden"); $("#auth-screen").classList.remove("hidden");
@@ -438,6 +440,53 @@ async function renderSettings() {
   $("#settings-form").onsubmit = async event => { event.preventDefault(); try { const duration = readDuration("#settings-hours", "#settings-minutes"); state.currentEvent = await api(`/api/events/${item.event_id}`, { method: "PATCH", body: JSON.stringify({ name: $("#settings-name").value, description: $("#settings-description").value, duration_minutes: duration }) }); renderEventHeader(); await loadEvents(); toast("Perubahan tersimpan. Hitung ulang rekomendasi waktu."); } catch(error) { toast(error.message, true); } };
   $("#delete-event").onclick = async () => { if (!confirm(`Hapus acara “${item.name}” beserta seluruh respons?`)) return; try { await api(`/api/events/${item.event_id}`, {method:"DELETE"}); await loadEvents(); showView("events"); toast("Acara dihapus"); } catch(error) { toast(error.message,true); } };
 }
+
+const notif = { timer: null, unread: null };
+function stopNotifications() {
+  clearInterval(notif.timer); notif.timer = null; notif.unread = null;
+  $("#notif-panel")?.classList.add("hidden"); $("#notif-badge")?.classList.add("hidden");
+}
+function startNotifications() {
+  stopNotifications(); loadNotifications();
+  notif.timer = setInterval(() => { if (!document.hidden) loadNotifications(); }, 15000);
+}
+function renderNotifications(data) {
+  const badge = $("#notif-badge");
+  badge.textContent = data.unread > 9 ? "9+" : data.unread;
+  badge.classList.toggle("hidden", !data.unread);
+  $("#notif-button").setAttribute("aria-label", data.unread ? `Notifikasi, ${data.unread} belum dibaca` : "Notifikasi");
+  const icons = { invite: "✉️", cancelled: "🚫", chat: "💬" };
+  $("#notif-list").innerHTML = data.items.length
+    ? data.items.map(item => `<button type="button" class="notif-item ${item.read ? "" : "unread"}" data-notif="${item.notification_id}" data-event="${item.event_id}" data-kind="${item.kind}"><span aria-hidden="true">${icons[item.kind] || "🔔"}</span><span><strong>${escapeHtml(item.text)}</strong><small>${formatDate(item.created_at)}</small></span></button>`).join("")
+    : '<p class="muted notif-empty">Belum ada notifikasi.</p>';
+}
+async function loadNotifications() {
+  if (!state.token) return;
+  try {
+    const data = await api("/api/notifications");
+    if (notif.unread !== null && data.unread > notif.unread && data.items[0]) toast(data.items[0].text);
+    notif.unread = data.unread;
+    renderNotifications(data);
+  } catch { /* notifikasi tidak boleh mengganggu aplikasi */ }
+}
+async function openNotification(item) {
+  $("#notif-panel").classList.add("hidden");
+  api("/api/notifications/read", { method: "POST", body: JSON.stringify({ ids: [Number(item.dataset.notif)] }) }).catch(() => {});
+  await openEvent(item.dataset.event);
+  if (item.dataset.kind === "chat" && state.currentEvent) { state.tab = "chat"; await renderTab(); }
+  loadNotifications();
+}
+$("#notif-button").addEventListener("click", event => {
+  event.stopPropagation();
+  const panel = $("#notif-panel"); panel.classList.toggle("hidden");
+  $("#notif-button").setAttribute("aria-expanded", String(!panel.classList.contains("hidden")));
+});
+$("#notif-read-all").addEventListener("click", async () => {
+  try { await api("/api/notifications/read", { method: "POST", body: JSON.stringify({}) }); await loadNotifications(); } catch (error) { toast(error.message, true); }
+});
+$("#notif-list").addEventListener("click", event => { const item = event.target.closest("[data-notif]"); if (item) openNotification(item); });
+document.addEventListener("click", event => { if (!event.target.closest(".notif-wrap")) $("#notif-panel").classList.add("hidden"); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") $("#notif-panel").classList.add("hidden"); });
 
 $("#hooray-ok").addEventListener("click", () => $("#hooray").classList.add("hidden"));
 $("#cancel-dialog-no").addEventListener("click", () => $("#cancel-dialog").close());

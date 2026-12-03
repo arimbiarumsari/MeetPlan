@@ -114,14 +114,55 @@ def require_open(event):
         raise HTTPException(409, 'Acara sudah final atau dibatalkan')
 
 
+def participant_ids(connection, event_id):
+    """Organizer plus every member who has joined the event."""
+    rows = connection.execute(
+        """SELECT organizer_id AS user_id FROM events WHERE event_id = ?
+           UNION SELECT user_id FROM event_members WHERE event_id = ? AND status = 'joined'""",
+        (event_id, event_id),
+    ).fetchall()
+    return [row["user_id"] for row in rows]
+
+
+def notify(connection, user_id, event_id, kind, actor_name=""):
+    """Create an in-app notification. Unread chat notifications for one event are merged into a counter."""
+    if kind == "chat":
+        merged = connection.execute(
+            "UPDATE notifications SET message_count = message_count + 1, created_at = ? "
+            "WHERE user_id = ? AND event_id = ? AND kind = 'chat' AND read_at IS NULL",
+            (now(), user_id, event_id),
+        ).rowcount
+        if merged:
+            return
+    connection.execute(
+        "INSERT INTO notifications(user_id, event_id, kind, actor_name, message_count, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+        (user_id, event_id, kind, actor_name, now()),
+    )
+
+
+def notification_text(row):
+    event = f"“{row['event_name']}”"
+    if row["kind"] == "invite":
+        return f"{row['actor_name']} mengundangmu ke acara {event}"
+    if row["kind"] == "cancelled":
+        return f"Acara {event} dibatalkan"
+    count = row["message_count"]
+    return f"Pesan baru di {event}" if count == 1 else f"{count} pesan baru di {event}"
+
+
 def apply_unanimous_cancel(connection, event):
     """Batalkan acara jika seluruh peserta aktif (organizer + anggota joined) memilih cancel."""
     event_id = event["event_id"]
     participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
     cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id, event['organizer_id'])).fetchone()[0]
     if participants > 0 and cancel_count == participants:
+        already_cancelled = event["status"] == "cancelled"
         connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
         connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
+        if not already_cancelled:
+            # Deliberately no actor: who voted cancel must stay anonymous.
+            for member_id in participant_ids(connection, event_id):
+                notify(connection, member_id, event_id, "cancelled")
 
 
 def invalidate_candidates(connection, event_id):
@@ -187,6 +228,10 @@ class VoteInput(BaseModel):
 
 class MessageInput(BaseModel):
     body: str = Field(min_length=1, max_length=1000)
+
+
+class ReadInput(BaseModel):
+    ids: list[int] | None = Field(default=None, max_length=100)
 
 
 class CancelInput(BaseModel):
@@ -347,6 +392,7 @@ async def invite(event_id: str, payload: InviteInput, user=Depends(current_user)
             "INSERT INTO event_members(event_id, user_id, status) VALUES (?, ?, 'invited') ON CONFLICT(event_id, user_id) DO UPDATE SET status = 'invited'",
             (event_id, invitee["user_id"]),
         )
+        notify(connection, invitee["user_id"], event_id, "invite", user["name"])
         return {"message": "Undangan dikirim", "user_id": invitee["user_id"], "name": invitee["name"]}
 
 
@@ -578,6 +624,45 @@ async def vote(poll_id: str, payload: VoteInput, user=Depends(current_user)):
     return {"message": "Suara tersimpan"}
 
 
+@app.get("/api/notifications")
+async def list_notifications(user=Depends(current_user)):
+    with connect() as connection:
+        rows = connection.execute(
+            """SELECT n.notification_id, n.kind, n.event_id, n.actor_name, n.message_count, n.created_at, n.read_at,
+                      e.name AS event_name
+               FROM notifications n JOIN events e ON e.event_id = n.event_id
+               WHERE n.user_id = ? ORDER BY n.created_at DESC, n.notification_id DESC LIMIT 30""",
+            (user["user_id"],),
+        ).fetchall()
+        unread = connection.execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL", (user["user_id"],)
+        ).fetchone()[0]
+    items = [
+        {"notification_id": row["notification_id"], "kind": row["kind"], "event_id": row["event_id"],
+         "event_name": row["event_name"], "text": notification_text(row), "created_at": row["created_at"],
+         "read": row["read_at"] is not None}
+        for row in rows
+    ]
+    return {"unread": unread, "items": items}
+
+
+@app.post("/api/notifications/read")
+async def mark_notifications_read(payload: ReadInput, user=Depends(current_user)):
+    """Mark the given notifications (or all, when no ids are sent) as read. Only the caller's own rows are touched."""
+    with transaction() as connection:
+        if payload.ids is None:
+            connection.execute(
+                "UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL", (now(), user["user_id"])
+            )
+        elif payload.ids:
+            marks = ",".join("?" * len(payload.ids))
+            connection.execute(
+                f"UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND notification_id IN ({marks})",
+                (now(), user["user_id"], *payload.ids),
+            )
+    return {"message": "Notifikasi ditandai dibaca"}
+
+
 def message_dict(row, user_id):
     return {"message_id": row["message_id"], "name": row["name"], "body": row["body"],
             "created_at": row["created_at"], "mine": row["user_id"] == user_id}
@@ -586,8 +671,13 @@ def message_dict(row, user_id):
 @app.get("/api/events/{event_id}/messages")
 async def list_messages(event_id: str, after: int = Query(default=0, ge=0), user=Depends(current_user)):
     """Members poll this endpoint with the last message id they have seen."""
-    with connect() as connection:
+    with transaction() as connection:
         participant_access(connection, event_id, user["user_id"])
+        # Reading the chat means its notifications no longer need attention.
+        connection.execute(
+            "UPDATE notifications SET read_at = ? WHERE user_id = ? AND event_id = ? AND kind = 'chat' AND read_at IS NULL",
+            (now(), user["user_id"], event_id),
+        )
         rows = connection.execute(
             """SELECT * FROM (
                    SELECT m.message_id, m.user_id, m.body, m.created_at, u.name
@@ -612,6 +702,9 @@ async def send_message(event_id: str, payload: MessageInput, user=Depends(curren
             "INSERT INTO messages(event_id, user_id, body, created_at) VALUES (?, ?, ?, ?)",
             (event_id, user["user_id"], body, created_at),
         )
+        for member_id in participant_ids(connection, event_id):
+            if member_id != user["user_id"]:
+                notify(connection, member_id, event_id, "chat")
         return {"message_id": cursor.lastrowid, "name": user["name"], "body": body, "created_at": created_at, "mine": True}
 
 

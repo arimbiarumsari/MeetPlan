@@ -126,6 +126,10 @@ Sistem menampilkan informasi acara yang telah ditentukan dalam satu halaman, mel
 
 Anggota yang telah bergabung dalam suatu event dapat saling berkirim pesan pada tab Chat. Pesan disimpan pada tabel `messages` dan diperbarui secara berkala (polling setiap 3 detik). Hanya organizer dan anggota berstatus joined yang dapat membaca atau menulis pesan, dan chat ditutup apabila event dibatalkan.
 
+
+## 5.10 Notifikasi In-App
+
+Aplikasi menampilkan ikon lonceng dengan jumlah notifikasi yang belum dibaca. Notifikasi dibuat ketika pengguna diundang ke suatu event, ketika event berhasil dibatalkan, dan ketika ada pesan baru di chat grup. Notifikasi pembatalan tidak menyebutkan siapa yang memilih cancel sehingga anonimitas tetap terjaga. Pesan chat beruntun digabung menjadi satu notifikasi, dan notifikasi chat otomatis dianggap terbaca saat pengguna membuka chat. Data notifikasi disimpan pada tabel `notifications` dan diperbarui secara berkala (polling setiap 15 detik).
 ---
 
 # 6. Analisis Kompetitor

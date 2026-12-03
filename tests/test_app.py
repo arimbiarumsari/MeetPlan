@@ -253,6 +253,62 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         after = next(item for item in (await self.client.get(base + "/polls", headers=oh)).json() if item["poll_type"] == "time")
         self.assertEqual([option["votes"] for option in after["options"]], [0, 1])
 
+    async def test_in_app_notifications_for_invite_chat_and_cancel(self):
+        owner = await self.register("Notif Owner", "notif-owner@example.com")
+        member = await self.register("Notif Member", "notif-member@example.com")
+        outsider = await self.register("Notif Outsider", "notif-outsider@example.com")
+        oh, mh, xh = self.auth(owner["token"]), self.auth(member["token"]), self.auth(outsider["token"])
+        self.assertEqual((await self.client.get("/api/notifications")).status_code, 401)
+
+        event_id = (await self.client.post("/api/events", headers=oh, json={"name": "Rapat Notif"})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        await self.client.post(base + "/invite", headers=oh, json={"email": "notif-member@example.com"})
+
+        invited = (await self.client.get("/api/notifications", headers=mh)).json()
+        self.assertEqual(invited["unread"], 1)
+        self.assertEqual(invited["items"][0]["kind"], "invite")
+        self.assertIn("Notif Owner", invited["items"][0]["text"])
+        self.assertIn("Rapat Notif", invited["items"][0]["text"])
+        self.assertEqual((await self.client.get("/api/notifications", headers=oh)).json()["unread"], 0)
+
+        # Someone else cannot mark the member's notification as read.
+        invite_id = invited["items"][0]["notification_id"]
+        await self.client.post("/api/notifications/read", headers=oh, json={"ids": [invite_id]})
+        self.assertEqual((await self.client.get("/api/notifications", headers=mh)).json()["unread"], 1)
+        await self.client.post("/api/notifications/read", headers=mh, json={"ids": [invite_id]})
+        self.assertEqual((await self.client.get("/api/notifications", headers=mh)).json()["unread"], 0)
+
+        await self.client.post(base + "/membership", headers=mh, json={"decision": "joined"})
+
+        # Consecutive messages merge into one notification for the other participants only.
+        await self.client.post(base + "/messages", headers=mh, json={"body": "halo"})
+        await self.client.post(base + "/messages", headers=mh, json={"body": "ada yang online?"})
+        owner_notes = (await self.client.get("/api/notifications", headers=oh)).json()
+        chat_items = [item for item in owner_notes["items"] if item["kind"] == "chat"]
+        self.assertEqual(len(chat_items), 1)
+        self.assertTrue(chat_items[0]["text"].startswith("2 pesan baru"))
+        self.assertEqual(owner_notes["unread"], 1)
+        self.assertEqual([i for i in (await self.client.get("/api/notifications", headers=mh)).json()["items"] if i["kind"] == "chat"], [])
+        self.assertEqual((await self.client.get("/api/notifications", headers=xh)).json()["items"], [])
+
+        # Opening the chat marks its notifications as read.
+        await self.client.get(base + "/messages", headers=oh)
+        self.assertEqual((await self.client.get("/api/notifications", headers=oh)).json()["unread"], 0)
+
+        # Unanimous cancellation notifies everyone once and never names who voted.
+        await self.client.post(base + "/cancel-request", headers=oh, json={"is_cancel": True})
+        self.assertEqual([i for i in (await self.client.get("/api/notifications", headers=mh)).json()["items"] if i["kind"] == "cancelled"], [])
+        await self.client.post(base + "/cancel-request", headers=mh, json={"is_cancel": True})
+        for headers in (oh, mh):
+            cancelled = [i for i in (await self.client.get("/api/notifications", headers=headers)).json()["items"] if i["kind"] == "cancelled"]
+            self.assertEqual(len(cancelled), 1)
+            self.assertIn("dibatalkan", cancelled[0]["text"])
+            self.assertNotIn("Notif Owner", cancelled[0]["text"])
+            self.assertNotIn("Notif Member", cancelled[0]["text"])
+
+        await self.client.post("/api/notifications/read", headers=oh, json={})
+        self.assertEqual((await self.client.get("/api/notifications", headers=oh)).json()["unread"], 0)
+
     async def test_invitation_lifecycle_and_closed_event(self):
         owner = await self.register('Host', 'host-lifecycle@example.com')
         guest = await self.register('Guest', 'guest-lifecycle@example.com')
