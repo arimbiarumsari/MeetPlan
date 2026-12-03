@@ -26,7 +26,7 @@ private window for the participant. Each profile has a separate login session.
 8. Organizer finalizes the chosen time, location and activity. Show the summary
    and demonstrate that ordinary edits and poll votes are now closed.
 9. Use “Pengen Cancel” in both profiles. After one vote the event stays final;
-   after both it becomes cancelled. The UI shows totals without voter identities.
+   after both it becomes cancelled. The UI never shows how many people chose cancel; a confirmation dialog appears before a cancel vote, and cancellation only becomes visible once everyone has voted.
 10. Show the GitHub history and automated test results, then the network diagram.
 
 ## Evidence and limits

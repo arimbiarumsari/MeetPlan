@@ -103,6 +103,8 @@ Sistem menghasilkan kandidat waktu acara berdasarkan ketersediaan seluruh anggot
 
 Anggota dapat memberikan suara terhadap pilihan tempat atau aktivitas yang akan dilakukan dalam acara.
 
+Organizer juga dapat membuat polling waktu, baik dari kandidat waktu hasil rekomendasi maupun dengan mengisi beberapa pilihan waktu secara manual. Hasil polling waktu yang unggul diusulkan secara otomatis saat finalisasi.
+
 ## 5.6 "Pengen Cancel" (Anonim)
 
 Anggota dapat menyampaikan keinginan untuk membatalkan acara tanpa anggota lain mengetahui identitas pemilih.
@@ -120,6 +122,14 @@ Sistem menampilkan informasi acara yang telah ditentukan dalam satu halaman, mel
 - Peserta
 - Status event
 
+## 5.9 Chat Grup
+
+Anggota yang telah bergabung dalam suatu event dapat saling berkirim pesan pada tab Chat. Pesan disimpan pada tabel `messages` dan diperbarui secara berkala (polling setiap 3 detik). Hanya organizer dan anggota berstatus joined yang dapat membaca atau menulis pesan, dan chat ditutup apabila event dibatalkan.
+
+
+## 5.10 Notifikasi In-App
+
+Aplikasi menampilkan ikon lonceng dengan jumlah notifikasi yang belum dibaca. Notifikasi dibuat ketika pengguna diundang ke suatu event, ketika event berhasil dibatalkan, dan ketika ada pesan baru di chat grup. Notifikasi pembatalan tidak menyebutkan siapa yang memilih cancel sehingga anonimitas tetap terjaga. Pesan chat beruntun digabung menjadi satu notifikasi, dan notifikasi chat otomatis dianggap terbaca saat pengguna membuka chat. Data notifikasi disimpan pada tabel `notifications` dan diperbarui secara berkala (polling setiap 15 detik).
 ---
 
 # 6. Analisis Kompetitor

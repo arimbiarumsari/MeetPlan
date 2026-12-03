@@ -13,21 +13,18 @@
 
   <section id="auth-screen" class="auth-shell">
     <div class="auth-story">
-      <a class="brand brand-light" href="#" aria-label="MeetPlan home"><span class="brand-mark">M</span><span>MeetPlan</span></a>
+      <a class="brand brand-light" href="#" aria-label="MeetPlan home"><img class="brand-logo" src="/assets/favicon.svg" alt="MeetPlan" width="75" height="75"><span>MeetPlan</span></a>
       <div class="story-content">
         <span class="eyebrow">PLAN LESS. MEET MORE.</span>
         <h1>Satu tempat untuk menemukan waktu yang cocok bagi semua.</h1>
-        <p>Gabungkan availability, rekomendasi waktu, polling tempat, dan keputusan pembatalan anonim dalam satu alur.</p>
         <div class="story-proof">
-          <div><strong>3 status</strong><span>Available, tentative, busy</span></div>
-          <div><strong>100% transparan</strong><span>Skor rekomendasi dapat dijelaskan</span></div>
         </div>
       </div>
       <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
     </div>
     <div class="auth-panel">
       <div class="auth-card">
-        <div class="mobile-brand brand"><span class="brand-mark">M</span><span>MeetPlan</span></div>
+        <div class="mobile-brand brand"><img class="brand-logo" src="/assets/favicon.svg" alt="MeetPlan" width="75" height="75"><span>MeetPlan</span></div>
         <span class="eyebrow ink">SELAMAT DATANG</span>
         <h2 id="auth-title">Masuk ke akunmu</h2>
         <p id="auth-copy" class="muted">Lanjutkan merencanakan waktu bersama tim.</p>
@@ -44,7 +41,7 @@
 
   <div id="app-shell" class="app-shell hidden">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">M</span><span>MeetPlan</span></div>
+      <div class="brand"><img class="brand-logo" src="/assets/favicon.svg" alt="MeetPlan" width="75" height="75"><span>MeetPlan</span></div>
       <nav class="sidebar-nav" aria-label="Navigasi utama">
         <button class="nav-item active" data-view="dashboard"><span>⌂</span>Dashboard</button>
         <button class="nav-item" data-view="events"><span>◫</span>Semua Acara</button>
@@ -59,7 +56,16 @@
       <header class="topbar">
         <button id="mobile-menu" class="icon-button" aria-label="Buka menu">☰</button>
         <div><span class="eyebrow ink">MEETPLAN WORKSPACE</span><h2 id="page-title">Dashboard</h2></div>
-        <button id="new-event-button" class="btn btn-primary">＋ Acara Baru</button>
+        <div class="topbar-actions">
+          <div class="notif-wrap">
+            <button id="notif-button" class="bell-button" aria-label="Notifikasi" aria-expanded="false" aria-haspopup="true">🔔<span id="notif-badge" class="notif-badge hidden">0</span></button>
+            <div id="notif-panel" class="notif-panel hidden" role="region" aria-label="Daftar notifikasi">
+              <div class="notif-head"><strong>Notifikasi</strong><button type="button" id="notif-read-all" class="text-button">Tandai semua dibaca</button></div>
+              <div id="notif-list" class="notif-list"></div>
+            </div>
+          </div>
+          <button id="new-event-button" class="btn btn-primary">＋ Acara Baru</button>
+        </div>
       </header>
 
       <section id="dashboard-view" class="view">
@@ -81,7 +87,7 @@
         <div id="event-header" class="event-header"></div>
         <div class="workspace-layout">
           <nav id="event-tabs" class="event-tabs" aria-label="Bagian acara">
-            <button class="active" data-tab="overview">Ringkasan</button><button data-tab="availability">Ketersediaan</button><button data-tab="recommendations">Waktu</button><button data-tab="places">Tempat AI</button><button data-tab="polls">Polling</button><button data-tab="members">Anggota</button><button data-tab="cancel">Pengen Cancel</button><button data-tab="finalize">Finalisasi</button><button data-tab="settings">Pengaturan</button>
+            <button class="active" data-tab="overview">Ringkasan</button><button data-tab="availability">Ketersediaan</button><button data-tab="recommendations">Waktu</button><button data-tab="places">Tempat AI</button><button data-tab="polls">Polling</button><button data-tab="members">Anggota</button><button data-tab="chat">Chat</button><button data-tab="cancel">Pengen Cancel</button><button data-tab="finalize">Finalisasi</button><button data-tab="settings">Pengaturan</button>
           </nav>
           <div id="event-content" class="event-content"></div>
         </div>
@@ -94,10 +100,28 @@
       <div class="dialog-head"><div><span class="eyebrow ink">ACARA BARU</span><h2>Mulai rencana bersama</h2></div><button type="button" class="icon-button dialog-close">×</button></div>
       <label>Nama acara<input id="event-name" required maxlength="150" placeholder="Contoh: Sprint retrospective"></label>
       <label>Deskripsi<textarea id="event-description" rows="4" placeholder="Apa yang akan kalian lakukan?"></textarea></label>
-      <label>Durasi<select id="event-duration"><option value="30">30 menit</option><option value="60" selected>1 jam</option><option value="90">1,5 jam</option><option value="120">2 jam</option></select></label>
+      <div class="duration-field"><span class="duration-label">Durasi</span><div class="duration-row"><label>Jam<input id="event-hours" type="number" min="0" max="24" step="1" value="1" required></label><label>Menit<input id="event-minutes" type="number" min="0" max="59" step="1" value="0" required></label></div><small class="muted">Minimal 15 menit, maksimal 24 jam.</small></div>
       <div class="dialog-actions"><button type="button" class="btn btn-secondary dialog-close">Batal</button><button class="btn btn-primary" type="submit">Buat acara</button></div>
     </form>
   </dialog>
+
+  <dialog id="cancel-dialog" class="dialog">
+    <form method="dialog" class="dialog-card" id="cancel-form">
+      <div class="dialog-head"><div><span class="eyebrow ink">PENGEN CANCEL</span><h2>Apakah yakin cancel?</h2></div></div>
+      <p>Pilihanmu tetap anonim. Acara hanya dibatalkan jika seluruh peserta memilih cancel, dan kamu masih bisa menarik pilihan ini nanti.</p>
+      <div class="dialog-actions"><button type="button" class="btn btn-secondary" id="cancel-dialog-no">Tidak, kembali</button><button type="submit" class="btn btn-danger" id="cancel-dialog-yes">Ya, saya yakin cancel</button></div>
+    </form>
+  </dialog>
+
+  <div id="hooray" class="hooray hidden" role="alertdialog" aria-modal="true" aria-labelledby="hooray-title">
+    <div class="hooray-card">
+      <div class="hooray-emoji" aria-hidden="true">🎉</div>
+      <h2 id="hooray-title">Hooray! Semua anggota memilih cancel!</h2>
+      <p>Acara resmi dibatalkan karena seluruh peserta sepakat.</p>
+      <button type="button" class="btn btn-primary" id="hooray-ok">Oke</button>
+    </div>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+  </div>
 
   <script src="/assets/app.js" defer></script>
 </body>
