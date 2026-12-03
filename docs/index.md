@@ -2,10 +2,10 @@
 
 ## Final presentation
 
-- [Demo guide](demo-guide.html)
-- [VM deployment and network architecture](deployment.html)
-- [AI evaluation](ai-evaluation.html)
-- [Lean Canvas](lean-canvas.html)
+- [Demo guide](demo-guide.md)
+- [VM deployment and network architecture](deployment.md)
+- [AI evaluation](ai-evaluation.md)
+- [Lean Canvas](lean-canvas.md)
 
 The functioning app runs on the group's IaaS VM; the public app address will be
 added after deployment. This GitHub Pages site documents the project.
