@@ -18,11 +18,15 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .invitation-card { margin-bottom: 1.5rem; }
 .button-row { display:flex; gap:.75rem; margin-top:1rem; }
 #event-content p { max-width: 75ch; }
+.summary-card .grid-two small { display: block; margin-bottom: .4rem; color: var(--muted); }
+.summary-card .grid-two strong { display: block; line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   #availability-form { grid-template-columns: 1fr; }
   .schedule-day { display:block; }
   .schedule-entry { margin-bottom:.5rem; }
   .event-tabs button { padding: .65rem; }
   .topbar .btn { font-size: .85rem; padding: .65rem; }
+  .topbar > div { min-width: 0; }
+  .topbar .btn { flex-shrink: 0; max-width: 7rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
