@@ -103,6 +103,8 @@ Sistem menghasilkan kandidat waktu acara berdasarkan ketersediaan seluruh anggot
 
 Anggota dapat memberikan suara terhadap pilihan tempat atau aktivitas yang akan dilakukan dalam acara.
 
+Organizer juga dapat membuat polling waktu, baik dari kandidat waktu hasil rekomendasi maupun dengan mengisi beberapa pilihan waktu secara manual. Hasil polling waktu yang unggul diusulkan secara otomatis saat finalisasi.
+
 ## 5.6 "Pengen Cancel" (Anonim)
 
 Anggota dapat menyampaikan keinginan untuk membatalkan acara tanpa anggota lain mengetahui identitas pemilih.
@@ -119,6 +121,10 @@ Sistem menampilkan informasi acara yang telah ditentukan dalam satu halaman, mel
 - Lokasi atau kegiatan terpilih
 - Peserta
 - Status event
+
+## 5.9 Chat Grup
+
+Anggota yang telah bergabung dalam suatu event dapat saling berkirim pesan pada tab Chat. Pesan disimpan pada tabel `messages` dan diperbarui secara berkala (polling setiap 3 detik). Hanya organizer dan anggota berstatus joined yang dapat membaca atau menulis pesan, dan chat ditutup apabila event dibatalkan.
 
 ---
 

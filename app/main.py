@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
@@ -114,6 +114,16 @@ def require_open(event):
         raise HTTPException(409, 'Acara sudah final atau dibatalkan')
 
 
+def apply_unanimous_cancel(connection, event):
+    """Batalkan acara jika seluruh peserta aktif (organizer + anggota joined) memilih cancel."""
+    event_id = event["event_id"]
+    participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
+    cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id, event['organizer_id'])).fetchone()[0]
+    if participants > 0 and cancel_count == participants:
+        connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
+        connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
+
+
 def invalidate_candidates(connection, event_id):
     connection.execute('DELETE FROM time_candidates WHERE event_id = ?', (event_id,))
 
@@ -157,7 +167,7 @@ class AvailabilityInput(BaseModel):
 
 class PollInput(BaseModel):
     title: str = Field(min_length=2, max_length=150)
-    poll_type: Literal["location", "activity"]
+    poll_type: Literal["location", "activity", "time"]
     options: list[str] = Field(min_length=2, max_length=10)
 
 
@@ -173,6 +183,10 @@ class PlaceSelectInput(BaseModel):
 
 class VoteInput(BaseModel):
     option_id: str
+
+
+class MessageInput(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
 
 
 class CancelInput(BaseModel):
@@ -355,6 +369,8 @@ async def membership(event_id: str, payload: MembershipInput, user=Depends(curre
             for table in ('availability', 'cancel_requests'):
                 connection.execute(f'DELETE FROM {table} WHERE event_id = ? AND user_id = ?', (event_id, user['user_id']))
             connection.execute('DELETE FROM votes WHERE user_id = ? AND poll_id IN (SELECT poll_id FROM polls WHERE event_id = ?)', (user['user_id'], event_id))
+            # Peserta yang keluar tidak lagi dihitung, jadi cek ulang aturan cancel unanimous.
+            apply_unanimous_cancel(connection, event)
     return {"status": payload.decision}
 
 
@@ -504,7 +520,13 @@ async def select_place(event_id: str, payload: PlaceSelectInput, user=Depends(cu
 
 @app.post("/api/events/{event_id}/polls", status_code=201)
 async def create_poll(event_id: str, payload: PollInput, user=Depends(current_user)):
-    options = list({option.strip().lower(): option.strip() for option in payload.options if option.strip()}.values())
+    if payload.poll_type == "time":
+        try:
+            options = sorted({utc(option.strip()).isoformat() for option in payload.options if option.strip()})
+        except ValueError as error:
+            raise HTTPException(400, "Setiap pilihan waktu harus berupa tanggal dan jam lengkap dengan zona waktu") from error
+    else:
+        options = list({option.strip().lower(): option.strip() for option in payload.options if option.strip()}.values())
     if len(set(option.lower() for option in options)) < 2:
         raise HTTPException(400, "Minimal dua pilihan unik diperlukan")
     poll_id = str(uuid4())
@@ -556,6 +578,43 @@ async def vote(poll_id: str, payload: VoteInput, user=Depends(current_user)):
     return {"message": "Suara tersimpan"}
 
 
+def message_dict(row, user_id):
+    return {"message_id": row["message_id"], "name": row["name"], "body": row["body"],
+            "created_at": row["created_at"], "mine": row["user_id"] == user_id}
+
+
+@app.get("/api/events/{event_id}/messages")
+async def list_messages(event_id: str, after: int = Query(default=0, ge=0), user=Depends(current_user)):
+    """Members poll this endpoint with the last message id they have seen."""
+    with connect() as connection:
+        participant_access(connection, event_id, user["user_id"])
+        rows = connection.execute(
+            """SELECT * FROM (
+                   SELECT m.message_id, m.user_id, m.body, m.created_at, u.name
+                   FROM messages m JOIN users u ON u.user_id = m.user_id
+                   WHERE m.event_id = ? AND m.message_id > ?
+                   ORDER BY m.message_id DESC LIMIT 100
+               ) ORDER BY message_id ASC""",
+            (event_id, after),
+        ).fetchall()
+        return [message_dict(row, user["user_id"]) for row in rows]
+
+
+@app.post("/api/events/{event_id}/messages", status_code=201)
+async def send_message(event_id: str, payload: MessageInput, user=Depends(current_user)):
+    body = require_text(payload.body, "Pesan")
+    with transaction() as connection:
+        event = participant_access(connection, event_id, user["user_id"])
+        if event["status"] == "cancelled":
+            raise HTTPException(409, "Acara sudah dibatalkan")
+        created_at = now()
+        cursor = connection.execute(
+            "INSERT INTO messages(event_id, user_id, body, created_at) VALUES (?, ?, ?, ?)",
+            (event_id, user["user_id"], body, created_at),
+        )
+        return {"message_id": cursor.lastrowid, "name": user["name"], "body": body, "created_at": created_at, "mine": True}
+
+
 @app.post("/api/events/{event_id}/cancel-request")
 async def cancel_request(event_id: str, payload: CancelInput, user=Depends(current_user)):
     with transaction() as connection:
@@ -566,11 +625,7 @@ async def cancel_request(event_id: str, payload: CancelInput, user=Depends(curre
             "INSERT INTO cancel_requests VALUES (?, ?, ?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET is_cancel = excluded.is_cancel, updated_at = excluded.updated_at",
             (event_id, user["user_id"], int(payload.is_cancel), now()),
         )
-        participants = connection.execute("SELECT COUNT(*) FROM event_members WHERE event_id = ? AND status = 'joined'", (event_id,)).fetchone()[0] + 1
-        cancel_count = connection.execute("SELECT COUNT(*) FROM cancel_requests c WHERE c.event_id = ? AND is_cancel = 1 AND (c.user_id = ? OR EXISTS (SELECT 1 FROM event_members m WHERE m.event_id = c.event_id AND m.user_id = c.user_id AND m.status = 'joined'))", (event_id,event['organizer_id'])).fetchone()[0]
-        if participants > 0 and cancel_count == participants:
-            connection.execute("UPDATE events SET status = 'cancelled' WHERE event_id = ?", (event_id,))
-            connection.execute("UPDATE polls SET status = 'closed' WHERE event_id = ?", (event_id,))
+        apply_unanimous_cancel(connection, event)
         status_value = connection.execute("SELECT status FROM events WHERE event_id = ?", (event_id,)).fetchone()[0]
     return {"status": status_value, "anonymous": True}
 

@@ -38,6 +38,8 @@ python -m unittest discover -s tests -v
 - Generate explainable ranked meeting-time candidates
 - Create location/activity polls and cast one vote per member
 - Submit anonymous cancellation choices with unanimous cancellation
+- Group chat per event for joined members (polling every 3 seconds)
+- Polls for location, activity, or meeting time (time options from recommendations or entered manually)
 - Finalize time, location, and activity
 - View the final event summary
 - Responsive browser interface and container health check

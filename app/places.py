@@ -27,6 +27,7 @@ CATEGORIES = {
     "park": ("taman untuk kegiatan santai dan berkumpul di luar ruangan", "Taman untuk kegiatan luar ruangan"),
 }
 
+MAX_DISTANCE_KM = 10
 _area_cache: dict[str, tuple[float, list[dict]]] = {}
 _geo_lock = asyncio.Lock()
 _last_geo_call = 0.0
@@ -54,12 +55,20 @@ def category_scores(agenda: str) -> dict[str, float]:
 
 
 def rank_places(agenda: str, places: list[dict]) -> list[dict]:
+    """Urutkan berdasarkan kecocokan kategori (60%) dan kedekatan ke pusat area (40%)."""
     scores = category_scores(agenda)
+    low, high = min(scores.values()), max(scores.values())
+    spread = high - low
     result = []
     for place in places:
         category = place["category"]
-        result.append({**place, "reason": CATEGORIES[category][1], "score": round(scores[category], 3)})
-    ordered = sorted(result, key=lambda item: (-item["score"], item["name"].casefold()))
+        # Jika semua kategori hampir sama cocok (deskripsi kosong atau umum), jarak yang menentukan.
+        relevance = (scores[category] - low) / spread if spread > 0.02 else 0.0
+        distance = place.get("distance_km")
+        closeness = 0.5 if distance is None else 1 - min(distance, MAX_DISTANCE_KM) / MAX_DISTANCE_KM
+        result.append({**place, "reason": CATEGORIES[category][1], "score": round(scores[category], 3),
+                       "rank_score": round(0.6 * relevance + 0.4 * closeness, 4)})
+    ordered = sorted(result, key=lambda item: (-item["rank_score"], item["name"].casefold()))
     diverse, overflow, counts = [], [], {}
     for item in ordered:
         count = counts.get(item["category"], 0)
@@ -124,7 +133,7 @@ async def search_places(area: str, agenda: str) -> list[dict]:
         lat2, lon2 = math.radians(coordinates[1]), math.radians(coordinates[0])
         lat1, lon1 = math.radians(latitude), math.radians(longitude)
         distance = 6371 * 2 * math.asin(min(1, math.sqrt(math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2)))
-        if distance > 10:
+        if distance > MAX_DISTANCE_KM:
             continue
         osm_type = {"N":"node", "W":"way", "R":"relation"}.get(tags.get("osm_type"))
         if not osm_type or not tags.get("osm_id"):
@@ -135,6 +144,6 @@ async def search_places(area: str, agenda: str) -> list[dict]:
         seen_ids.add(osm_id)
         address = ", ".join(part for part in [tags.get("street"), tags.get("housenumber"), tags.get("city") or tags.get("county")] if part)
         places.append({"osm_id": osm_id, "name": name, "address": address or area, "category": category,
-                       "map_url": f"https://www.openstreetmap.org/{osm_id}"})
+                       "distance_km": round(distance, 1), "map_url": f"https://www.openstreetmap.org/{osm_id}"})
     _area_cache[key] = (time.monotonic() + 600, places)
     return places

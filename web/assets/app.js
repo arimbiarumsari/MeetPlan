@@ -75,12 +75,14 @@ async function startApp() {
 }
 
 async function logout(remote = true) {
+  stopChat();
   if (remote && state.token) await api("/api/auth/logout", { method: "POST" }).catch(() => {});
   state.token = null; state.user = null; localStorage.removeItem("meetplan_token");
   $("#app-shell").classList.add("hidden"); $("#auth-screen").classList.remove("hidden");
 }
 
 function showView(view) {
+  stopChat();
   $$(".view").forEach(node => node.classList.add("hidden"));
   $(`#${view}-view`).classList.remove("hidden");
   $$(".nav-item[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === view));
@@ -146,8 +148,9 @@ function renderEventHeader() {
 }
 
 async function renderTab() {
+  stopChat();
   $$("#event-tabs button").forEach(button => button.classList.toggle("active", button.dataset.tab === state.tab));
-  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, places: renderPlaces, polls: renderPolls, members: renderMembers, cancel: renderCancel, finalize: renderFinalize, settings: renderSettings };
+  const handlers = { overview: renderOverview, availability: renderAvailability, recommendations: renderRecommendations, places: renderPlaces, polls: renderPolls, members: renderMembers, chat: renderChat, cancel: renderCancel, finalize: renderFinalize, settings: renderSettings };
   if (state.currentEvent.membership_status === "invited" && state.tab !== "overview") {
     $("#event-content").innerHTML = '<div class="empty-state"><h3>Terima undangan terlebih dahulu</h3><p>Buka Ringkasan untuk menerima atau menolak undangan.</p></div>'; return;
   }
@@ -219,10 +222,11 @@ async function saveAvailability(event) { event.preventDefault(); try { await api
 
 async function renderRecommendations() {
   const items = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
-  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">SMART SCHEDULER</span><h3>Kandidat waktu terbaik</h3><p class="muted">Skor 1,0 berarti seluruh peserta tersedia.</p></div>${state.currentEvent.is_organizer ? `<button id="calculate-times" class="btn btn-primary">Hitung ulang</button>` : ""}</div><div class="list">${items.length ? items.map((item, index) => `<div class="list-item"><div><strong>#${index + 1} · ${formatDate(item.slot)}</strong><p>${item.available_count} available · ${item.tentative_count} tentative</p></div><span class="score">${Math.round(item.score * 100)}%</span></div>`).join("") : `<div class="empty-state"><h3>Belum ada kandidat</h3><p>Isi availability, lalu hitung rekomendasi.</p></div>`}</div>`;
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">SMART SCHEDULER</span><h3>Kandidat waktu terbaik</h3><p class="muted">Skor 1,0 berarti seluruh peserta tersedia.</p></div>${state.currentEvent.is_organizer ? `<div class="panel-actions">${items.length >= 2 ? `<button id="time-poll" class="btn btn-secondary">Buat polling waktu</button>` : ""}<button id="calculate-times" class="btn btn-primary">Hitung ulang</button></div>` : ""}</div><div class="list">${items.length ? items.map((item, index) => `<div class="list-item"><div><strong>#${index + 1} · ${formatDate(item.slot)}</strong><p>${item.available_count} available · ${item.tentative_count} tentative</p></div><span class="score">${Math.round(item.score * 100)}%</span></div>`).join("") : `<div class="empty-state"><h3>Belum ada kandidat</h3><p>Isi availability, lalu hitung rekomendasi.</p></div>`}</div>`;
+  $("#time-poll")?.addEventListener("click", async () => { try { await api(`/api/events/${state.currentEvent.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: "Pilih waktu acara", poll_type: "time", options: items.slice(0, 5).map(item => item.slot) }) }); toast("Polling waktu dibuat"); state.tab = "polls"; await renderTab(); } catch (error) { toast(error.message, true); } });
   $("#calculate-times")?.addEventListener("click", async () => { try { await api(`/api/events/${state.currentEvent.event_id}/recommendations`, { method: "POST" }); toast("Rekomendasi diperbarui"); await renderRecommendations(); } catch (error) { toast(error.message, true); } });
   $("#event-content .muted").textContent = `Rekomendasi memeriksa seluruh durasi ${formatDuration(state.currentEvent.duration_minutes)}. Available berbobot 1, tentatif 0,5; busy dan waktu tanpa respons tidak dipilih.`;
-  if (!["draft", "active"].includes(state.currentEvent.status)) $("#calculate-times")?.remove();
+  if (!["draft", "active"].includes(state.currentEvent.status)) { $("#calculate-times")?.remove(); $("#time-poll")?.remove(); }
 }
 
 async function renderPlaces() {
@@ -230,7 +234,7 @@ async function renderPlaces() {
   const selected = await api(`/api/events/${event.event_id}/selected-place`);
   const editable = event.is_organizer && ["draft", "active"].includes(event.status);
   const selectedMarkup = selected ? `<div class="selected-place"><span class="eyebrow ink">TEMPAT DIPILIH ORGANIZER</span><h4>${escapeHtml(selected.name)}</h4><p>${escapeHtml(selected.address)}</p><a href="${escapeHtml(selected.map_url)}" target="_blank" rel="noopener noreferrer">Lihat di OpenStreetMap ↗</a>${editable ? `<button id="place-poll" class="btn btn-secondary">Jadikan pilihan polling</button>` : ""}</div>` : "";
-  const cards = placeState.shown.map(place => `<article class="place-card"><div><span class="state-badge">${escapeHtml(place.category.replaceAll("_", " "))}</span><h4>${escapeHtml(place.name)}</h4><p>${escapeHtml(place.address)}</p><small>${escapeHtml(place.reason)} · cocok dengan agenda menurut model lokal</small></div><div class="place-actions"><a href="${escapeHtml(place.map_url)}" target="_blank" rel="noopener noreferrer">Lihat peta ↗</a><button class="btn btn-primary" data-choose-place="${escapeHtml(place.osm_id)}" ${editable ? "" : "disabled"}>Pilih</button></div></article>`).join("");
+  const cards = placeState.shown.map(place => `<article class="place-card"><div><span class="state-badge">${escapeHtml(place.category.replaceAll("_", " "))}</span><h4>${escapeHtml(place.name)}</h4><p>${escapeHtml(place.address)}</p><small>${escapeHtml(place.reason)}${place.distance_km == null ? "" : ` · ${String(place.distance_km).replace(".", ",")} km dari pusat area`}</small></div><div class="place-actions"><a href="${escapeHtml(place.map_url)}" target="_blank" rel="noopener noreferrer">Lihat peta ↗</a><button class="btn btn-primary" data-choose-place="${escapeHtml(place.osm_id)}" ${editable ? "" : "disabled"}>Pilih</button></div></article>`).join("");
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">REKOMENDASI TEMPAT</span><h3>Tempat untuk agenda ini</h3><p class="muted">Model AI lokal mencocokkan agenda dengan jenis tempat. Lokasi berasal dari OpenStreetMap; periksa ketersediaan tempat sebelum memutuskan.</p></div></div>${selectedMarkup}${editable ? `<form id="place-search-form" class="place-search"><label>Kota atau area pencarian<input id="place-area" required minlength="3" maxlength="120" value="${escapeHtml(placeState.area)}" placeholder="Contoh: Sleman, Yogyakarta, Indonesia"></label><button class="btn btn-primary">Cari tempat</button></form>` : ""}<div class="place-results">${cards || `<div class="empty-state"><h4>Belum ada saran tempat</h4><p>${editable ? "Masukkan area, lalu cari tempat untuk agenda acara." : "Organizer belum mencari tempat."}</p></div>`}</div>${editable && placeState.seen.size ? `<button id="place-refresh" class="btn btn-secondary">↻ Saran lain</button>` : ""}<p class="place-attribution">Data tempat © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> (ODbL).</p>`;
   $("#place-search-form")?.addEventListener("submit", async e => { e.preventDefault(); placeState.area = $("#place-area").value.trim(); placeState.seen.clear(); placeState.candidates.clear(); await loadPlaceSuggestions(); });
   $("#place-refresh")?.addEventListener("click", loadPlaceSuggestions);
@@ -275,17 +279,34 @@ async function loadPlaceSuggestions() {
 
 async function renderPolls() {
   const polls = await api(`/api/events/${state.currentEvent.event_id}/polls`);
-  const form = state.currentEvent.is_organizer ? `<details class="info-card"><summary><strong>＋ Buat polling baru</strong></summary><form id="poll-form" class="form-stack"><label>Judul<input id="poll-title" required placeholder="Pilih tempat makan"></label><label>Jenis<select id="poll-type"><option value="location">Lokasi</option><option value="activity">Aktivitas</option></select></label><label>Pilihan (pisahkan dengan koma)<input id="poll-options" required placeholder="Kafe A, Kafe B, Kafe C"></label><button class="btn btn-primary">Buat polling</button></form></details>` : "";
+  const form = state.currentEvent.is_organizer ? `<details class="info-card"><summary><strong>＋ Buat polling baru</strong></summary><form id="poll-form" class="form-stack"><label>Judul<input id="poll-title" required placeholder="Pilih tempat makan"></label><label>Jenis<select id="poll-type"><option value="location">Lokasi</option><option value="activity">Aktivitas</option><option value="time">Waktu</option></select></label><label id="poll-text-field">Pilihan (pisahkan dengan koma)<input id="poll-options" required placeholder="Kafe A, Kafe B, Kafe C"></label><div id="poll-time-field" class="form-stack hidden"><label>Pilihan waktu 1<input class="poll-time" type="datetime-local"></label><label>Pilihan waktu 2<input class="poll-time" type="datetime-local"></label><button type="button" id="add-poll-time" class="btn btn-secondary">＋ Tambah pilihan waktu</button></div><button class="btn btn-primary">Buat polling</button></form></details>` : "";
   $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">POLLING</span><h3>Ambil keputusan bersama</h3></div></div>${form}<div class="list" style="margin-top:1rem">${polls.length ? polls.map(pollMarkup).join("") : `<div class="empty-state">Belum ada polling.</div>`}</div>`;
   $("#poll-form")?.addEventListener("submit", createPoll);
+  $("#poll-type")?.addEventListener("change", syncPollType);
+  $("#add-poll-time")?.addEventListener("click", addPollTime);
   $$('[data-vote]').forEach(button => button.addEventListener("click", () => castVote(button.dataset.poll, button.dataset.vote)));
   if (!["draft", "active"].includes(state.currentEvent.status)) {
     $("#poll-form")?.closest("details").remove();
     $$('[data-vote]').forEach(button => button.disabled = true);
   }
 }
-function pollMarkup(poll) { const total = poll.options.reduce((sum, option) => sum + option.votes, 0); return `<article class="poll"><span class="state-badge">${poll.poll_type}</span><h3>${escapeHtml(poll.title)}</h3><div class="poll-options">${poll.options.map(option => `<div class="poll-option"><button class="${option.selected ? "selected" : ""}" data-poll="${poll.poll_id}" data-vote="${option.option_id}"><strong>${escapeHtml(option.label)}</strong><div class="progress"><span style="width:${total ? option.votes / total * 100 : 0}%"></span></div></button><span>${option.votes}</span></div>`).join("")}</div></article>`; }
-async function createPoll(event) { event.preventDefault(); try { const options = [...new Set($("#poll-options").value.split(",").map(value => value.trim()).filter(Boolean))]; if (options.length < 2 || options.length > 10) throw new Error("Isi 2–10 pilihan unik, dipisahkan dengan koma. Contoh: Kampus, Kafe"); await api(`/api/events/${state.currentEvent.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: $("#poll-title").value, poll_type: $("#poll-type").value, options }) }); toast("Polling dibuat"); await renderPolls(); } catch (error) { toast(error.message, true); } }
+function syncPollType() {
+  const isTime = $("#poll-type").value === "time";
+  $("#poll-text-field").classList.toggle("hidden", isTime);
+  $("#poll-time-field").classList.toggle("hidden", !isTime);
+  $("#poll-options").required = !isTime;
+  if (isTime && !$("#poll-title").value.trim()) $("#poll-title").value = "Pilih waktu acara";
+}
+function addPollTime() {
+  const inputs = $$(".poll-time"); if (inputs.length >= 10) { toast("Maksimal 10 pilihan waktu", true); return; }
+  inputs[inputs.length - 1].closest("label").insertAdjacentHTML("afterend", `<label>Pilihan waktu ${inputs.length + 1}<input class="poll-time" type="datetime-local"></label>`);
+}
+function toLocalInput(iso) {
+  const date = new Date(iso), pad = number => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function pollMarkup(poll) { const total = poll.options.reduce((sum, option) => sum + option.votes, 0); return `<article class="poll"><span class="state-badge">${({ location: "lokasi", activity: "aktivitas", time: "waktu" })[poll.poll_type] || poll.poll_type}</span><h3>${escapeHtml(poll.title)}</h3><div class="poll-options">${poll.options.map(option => `<div class="poll-option"><button class="${option.selected ? "selected" : ""}" data-poll="${poll.poll_id}" data-vote="${option.option_id}"><strong>${poll.poll_type === "time" ? formatDate(option.label) : escapeHtml(option.label)}</strong><div class="progress"><span style="width:${total ? option.votes / total * 100 : 0}%"></span></div></button><span>${option.votes}</span></div>`).join("")}</div></article>`; }
+async function createPoll(event) { event.preventDefault(); try { const isTime = $("#poll-type").value === "time"; const options = isTime ? [...new Set($$(".poll-time").map(input => input.value).filter(Boolean).map(value => new Date(value).toISOString()))] : [...new Set($("#poll-options").value.split(",").map(value => value.trim()).filter(Boolean))]; if (options.length < 2 || options.length > 10) throw new Error(isTime ? "Isi 2–10 pilihan waktu yang berbeda." : "Isi 2–10 pilihan unik, dipisahkan dengan koma. Contoh: Kampus, Kafe"); await api(`/api/events/${state.currentEvent.event_id}/polls`, { method: "POST", body: JSON.stringify({ title: $("#poll-title").value, poll_type: $("#poll-type").value, options }) }); toast("Polling dibuat"); await renderPolls(); } catch (error) { toast(error.message, true); } }
 async function castVote(pollId, optionId) { try { await api(`/api/polls/${pollId}/vote`, { method: "POST", body: JSON.stringify({ option_id: optionId }) }); toast("Suara tersimpan"); await renderPolls(); } catch (error) { toast(error.message, true); } }
 
 async function renderMembers() {
@@ -295,6 +316,52 @@ async function renderMembers() {
   if (!["draft", "active"].includes(state.currentEvent.status)) $("#invite-form")?.remove();
 }
 async function inviteMember(event) { event.preventDefault(); try { await api(`/api/events/${state.currentEvent.event_id}/invite`, { method: "POST", body: JSON.stringify({ email: $("#invite-email").value }) }); toast("Undangan dikirim"); await renderMembers(); } catch (error) { toast(error.message, true); } }
+
+const chat = { last: 0, timer: null };
+function stopChat() { clearInterval(chat.timer); chat.timer = null; }
+function chatTime(value) { return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" }).format(new Date(value)); }
+
+function appendMessages(items, initial = false, force = false) {
+  const log = $("#chat-log"); if (!log) return;
+  if (initial && !items.length) log.innerHTML = '<p class="chat-empty muted">Belum ada pesan. Mulai obrolan!</p>';
+  if (!items.length) return;
+  $(".chat-empty", log)?.remove();
+  const stick = initial || force || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  items.forEach(item => {
+    if (item.message_id <= chat.last) return;
+    chat.last = item.message_id;
+    log.insertAdjacentHTML("beforeend", `<div class="chat-msg ${item.mine ? "mine" : ""}"><small>${item.mine ? "Kamu" : escapeHtml(item.name)} · ${chatTime(item.created_at)}</small><p>${escapeHtml(item.body)}</p></div>`);
+  });
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+async function pollChat(initial = false) {
+  if (state.tab !== "chat" || !state.currentEvent || (document.hidden && !initial)) return;
+  const eventId = state.currentEvent.event_id;
+  try {
+    const items = await api(`/api/events/${eventId}/messages?after=${chat.last}`);
+    if (state.tab === "chat" && state.currentEvent?.event_id === eventId) appendMessages(items, initial);
+  } catch (error) { if (initial) throw error; }
+}
+
+async function sendChat(event) {
+  event.preventDefault();
+  const input = $("#chat-input"), body = input.value.trim(); if (!body) return;
+  input.value = "";
+  try {
+    const message = await api(`/api/events/${state.currentEvent.event_id}/messages`, { method: "POST", body: JSON.stringify({ body }) });
+    appendMessages([message], false, true);
+  } catch (error) { input.value = body; toast(error.message, true); }
+}
+
+async function renderChat() {
+  const closed = state.currentEvent.status === "cancelled";
+  chat.last = 0;
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">CHAT GRUP</span><h3>Diskusi acara</h3><p class="muted">Hanya organizer dan anggota yang sudah bergabung yang bisa membaca dan menulis di sini.</p></div></div><div id="chat-log" class="chat-log" aria-live="polite"></div><form id="chat-form" class="chat-form"><input id="chat-input" maxlength="1000" autocomplete="off" placeholder="${closed ? "Acara dibatalkan, chat ditutup" : "Tulis pesan…"}" ${closed ? "disabled" : ""}><button class="btn btn-primary" ${closed ? "disabled" : ""}>Kirim</button></form>`;
+  await pollChat(true);
+  $("#chat-form").addEventListener("submit", sendChat);
+  chat.timer = setInterval(() => pollChat(false), 3000);
+}
 
 function launchConfetti() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -336,7 +403,10 @@ async function renderFinalize() {
   if (!state.currentEvent.is_organizer) { $("#event-content").innerHTML = `<div class="empty-state"><h3>Finalisasi oleh organizer</h3><p>Hasil akhir akan tampil setelah organizer menetapkannya.</p></div>`; return; }
   const candidates = await api(`/api/events/${state.currentEvent.event_id}/recommendations`);
   const selectedPlace = await api(`/api/events/${state.currentEvent.event_id}/selected-place`);
-  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">FINALISASI</span><h3>Tetapkan rencana akhir</h3></div></div><form id="finalize-form" class="form-stack"><label>Kandidat waktu<select id="final-candidate"><option value="">Masukkan waktu manual</option>${candidates.map(item => `<option value="${item.candidate_id}">${formatDate(item.slot)} · ${Math.round(item.score * 100)}%</option>`).join("")}</select></label><label>Waktu manual<input id="final-time" type="datetime-local"></label><label>Lokasi<input id="final-location" required value="${escapeHtml(selectedPlace?.name || "")}" placeholder="Nama tempat atau alamat"></label><label>Aktivitas<input id="final-activity" required placeholder="Agenda utama"></label><button class="btn btn-primary">Finalisasi acara</button></form>`;
+  const polls = await api(`/api/events/${state.currentEvent.event_id}/polls`);
+  const timePoll = polls.find(poll => poll.poll_type === "time" && poll.options.some(option => option.votes > 0));
+  const leader = timePoll ? timePoll.options.reduce((best, option) => option.votes > best.votes ? option : best) : null;
+  $("#event-content").innerHTML = `<div class="panel-head"><div><span class="eyebrow ink">FINALISASI</span><h3>Tetapkan rencana akhir</h3></div></div>${leader ? `<p class="muted">Hasil polling waktu: <strong>${formatDate(leader.label)}</strong> (${leader.votes} suara) sudah diisi pada Waktu manual. Pilih kandidat di bawah jika ingin menggantinya.</p>` : ""}<form id="finalize-form" class="form-stack"><label>Kandidat waktu<select id="final-candidate"><option value="">Masukkan waktu manual</option>${candidates.map(item => `<option value="${item.candidate_id}">${formatDate(item.slot)} · ${Math.round(item.score * 100)}%</option>`).join("")}</select></label><label>Waktu manual<input id="final-time" type="datetime-local" value="${leader ? toLocalInput(leader.label) : ""}"></label><label>Lokasi<input id="final-location" required value="${escapeHtml(selectedPlace?.name || "")}" placeholder="Nama tempat atau alamat"></label><label>Aktivitas<input id="final-activity" required placeholder="Agenda utama"></label><button class="btn btn-primary">Finalisasi acara</button></form>`;
   $("#finalize-form").addEventListener("submit", finalizeEvent);
 }
 async function finalizeEvent(event) { event.preventDefault(); const manual = $("#final-time").value; try { const result = await api(`/api/events/${state.currentEvent.event_id}/finalize`, { method: "POST", body: JSON.stringify({ candidate_id: $("#final-candidate").value || null, final_time: manual ? new Date(manual).toISOString() : null, final_location: $("#final-location").value, final_activity: $("#final-activity").value }) }); state.currentEvent = { ...state.currentEvent, ...result }; renderEventHeader(); toast("Acara berhasil difinalisasi"); state.tab = "overview"; await renderTab(); await loadEvents(); } catch (error) { toast(error.message, true); } }

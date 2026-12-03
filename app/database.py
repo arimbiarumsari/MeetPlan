@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS polls (
     poll_id TEXT PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE CASCADE,
     title TEXT NOT NULL,
-    poll_type TEXT NOT NULL CHECK(poll_type IN ('location', 'activity')),
+    poll_type TEXT NOT NULL CHECK(poll_type IN ('location', 'activity', 'time')),
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
     created_at TEXT NOT NULL
 );
@@ -115,6 +115,15 @@ CREATE INDEX IF NOT EXISTS idx_members_user ON event_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_availability_event ON availability(event_id);
 CREATE INDEX IF NOT EXISTS idx_candidates_event ON time_candidates(event_id);
 CREATE INDEX IF NOT EXISTS idx_polls_event ON polls(event_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+    message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_event ON messages(event_id, message_id);
 """
 
 
@@ -144,7 +153,46 @@ def transaction():
         connection.close()
 
 
+def migrate_poll_types() -> None:
+    """Older databases only allow location/activity polls; rebuild the table once to allow time polls.
+
+    SQLite cannot alter a CHECK constraint, so this follows the documented table rebuild with
+    foreign keys disabled. Existing polls, options and votes are preserved.
+    """
+    path = database_path()
+    if not path.exists():
+        return
+    connection = sqlite3.connect(path, timeout=10, isolation_level=None)
+    try:
+        row = connection.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'polls'").fetchone()
+        if not row or "'time'" in row[0]:
+            return
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """CREATE TABLE polls_new (
+                    poll_id TEXT PRIMARY KEY,
+                    event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    poll_type TEXT NOT NULL CHECK(poll_type IN ('location', 'activity', 'time')),
+                    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
+                    created_at TEXT NOT NULL
+                )"""
+            )
+            connection.execute("INSERT INTO polls_new SELECT poll_id, event_id, title, poll_type, status, created_at FROM polls")
+            connection.execute("DROP TABLE polls")
+            connection.execute("ALTER TABLE polls_new RENAME TO polls")
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+    finally:
+        connection.close()
+
+
 def initialize() -> None:
+    migrate_poll_types()
     with transaction() as connection:
         connection.executescript(SCHEMA)
         columns = {row[1] for row in connection.execute('PRAGMA table_info(availability)')}

@@ -62,6 +62,23 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status_code, 200, updated.text)
         self.assertEqual(updated.json()["duration_minutes"], 135)
 
+    async def test_cancel_rechecked_when_member_leaves(self):
+        # Jika satu-satunya peserta yang tidak memilih cancel keluar, acara langsung batal.
+        owner = await self.register("Org Keluar", "org.keluar@example.com")
+        ani = await self.register("Ani Keluar", "ani.keluar@example.com")
+        budi = await self.register("Budi Keluar", "budi.keluar@example.com")
+        oh, ah, bh = self.auth(owner["token"]), self.auth(ani["token"]), self.auth(budi["token"])
+        event_id = (await self.client.post("/api/events", headers=oh, json={"name": "Cek keluar", "duration_minutes": 60})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        for email, headers in (("ani.keluar@example.com", ah), ("budi.keluar@example.com", bh)):
+            await self.client.post(base + "/invite", headers=oh, json={"email": email})
+            await self.client.post(base + "/membership", headers=headers, json={"decision": "joined"})
+        await self.client.post(base + "/cancel-request", headers=oh, json={"is_cancel": True})
+        await self.client.post(base + "/cancel-request", headers=ah, json={"is_cancel": True})
+        self.assertNotEqual((await self.client.get(base + "/cancel-status", headers=oh)).json()["status"], "cancelled")
+        await self.client.post(base + "/membership", headers=bh, json={"decision": "declined"})
+        self.assertEqual((await self.client.get(base + "/cancel-status", headers=oh)).json()["status"], "cancelled")
+
     async def test_complete_event_planning_flow(self):
         organizer = await self.register("Bintang", "bintang@example.com")
         member = await self.register("Arimbi", "arimbi@example.com")
@@ -168,6 +185,73 @@ class MeetPlanFlowTest(unittest.IsolatedAsyncioTestCase):
             json={"title": "Forbidden", "poll_type": "location", "options": ["A", "B"]},
         )
         self.assertEqual(response.status_code, 403)
+
+    async def test_group_chat_is_limited_to_joined_members(self):
+        owner = await self.register("Chat Owner", "chat-owner@example.com")
+        member = await self.register("Chat Member", "chat-member@example.com")
+        outsider = await self.register("Outsider", "chat-outsider@example.com")
+        oh, mh, xh = self.auth(owner["token"]), self.auth(member["token"]), self.auth(outsider["token"])
+        event_id = (await self.client.post("/api/events", headers=oh, json={"name": "Chat Event"})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        await self.client.post(base + "/invite", headers=oh, json={"email": "chat-member@example.com"})
+        self.assertEqual((await self.client.post(base + "/messages", headers=mh, json={"body": "hai"})).status_code, 403)
+        await self.client.post(base + "/membership", headers=mh, json={"decision": "joined"})
+
+        self.assertEqual((await self.client.post(base + "/messages", headers=xh, json={"body": "hai"})).status_code, 403)
+        self.assertEqual((await self.client.get(base + "/messages", headers=xh)).status_code, 403)
+        self.assertEqual((await self.client.post(base + "/messages", headers=mh, json={"body": "   "})).status_code, 400)
+        self.assertEqual((await self.client.post(base + "/messages", headers=mh, json={"body": "x" * 1001})).status_code, 422)
+
+        sent = await self.client.post(base + "/messages", headers=mh, json={"body": "  Jam berapa? "})
+        self.assertEqual(sent.status_code, 201)
+        self.assertEqual(sent.json()["body"], "Jam berapa?")
+        await self.client.post(base + "/messages", headers=oh, json={"body": "Jam 7 malam"})
+
+        as_owner = (await self.client.get(base + "/messages", headers=oh)).json()
+        self.assertEqual([item["body"] for item in as_owner], ["Jam berapa?", "Jam 7 malam"])
+        self.assertEqual([item["mine"] for item in as_owner], [False, True])
+        later = (await self.client.get(base + f"/messages?after={as_owner[0]['message_id']}", headers=mh)).json()
+        self.assertEqual([item["body"] for item in later], ["Jam 7 malam"])
+
+        await self.client.post(base + "/membership", headers=mh, json={"decision": "declined"})
+        self.assertEqual((await self.client.get(base + "/messages", headers=mh)).status_code, 403)
+
+    async def test_chat_is_closed_after_cancellation(self):
+        owner = await self.register("Solo Owner", "solo-chat@example.com")
+        headers = self.auth(owner["token"])
+        event_id = (await self.client.post("/api/events", headers=headers, json={"name": "Solo"})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        await self.client.post(base + "/cancel-request", headers=headers, json={"is_cancel": True})
+        blocked = await self.client.post(base + "/messages", headers=headers, json={"body": "halo"})
+        self.assertEqual(blocked.status_code, 409)
+
+    async def test_time_poll_normalizes_options_and_collects_votes(self):
+        owner = await self.register("Waktu Owner", "waktu-owner@example.com")
+        member = await self.register("Waktu Member", "waktu-member@example.com")
+        oh, mh = self.auth(owner["token"]), self.auth(member["token"])
+        event_id = (await self.client.post("/api/events", headers=oh, json={"name": "Poll Waktu"})).json()["event_id"]
+        base = f"/api/events/{event_id}"
+        await self.client.post(base + "/invite", headers=oh, json={"email": "waktu-member@example.com"})
+        await self.client.post(base + "/membership", headers=mh, json={"decision": "joined"})
+
+        def poll(options, headers=oh):
+            return self.client.post(base + "/polls", headers=headers, json={"title": "Pilih waktu", "poll_type": "time", "options": options})
+
+        self.assertEqual((await poll(["2026-12-10T10:00:00", "2026-12-11T10:00:00"])).status_code, 400)
+        self.assertEqual((await poll(["besok pagi", "lusa"])).status_code, 400)
+        self.assertEqual((await poll(["2026-12-10T09:00:00+07:00", "2026-12-10T02:00:00Z"])).status_code, 400)
+        self.assertEqual((await poll(["2026-12-10T09:00:00+07:00", "2026-12-11T09:00:00+07:00"], mh)).status_code, 403)
+
+        created = await poll(["2026-12-12T09:00:00+07:00", "2026-12-10T09:00:00+07:00"])
+        self.assertEqual(created.status_code, 201)
+        polls = (await self.client.get(base + "/polls", headers=mh)).json()
+        time_poll = next(item for item in polls if item["poll_type"] == "time")
+        self.assertEqual([option["label"] for option in time_poll["options"]], ["2026-12-10T02:00:00+00:00", "2026-12-12T02:00:00+00:00"])
+        chosen = time_poll["options"][1]["option_id"]
+        voted = await self.client.post(f"/api/polls/{time_poll['poll_id']}/vote", headers=mh, json={"option_id": chosen})
+        self.assertEqual(voted.status_code, 200)
+        after = next(item for item in (await self.client.get(base + "/polls", headers=oh)).json() if item["poll_type"] == "time")
+        self.assertEqual([option["votes"] for option in after["options"]], [0, 1])
 
     async def test_invitation_lifecycle_and_closed_event(self):
         owner = await self.register('Host', 'host-lifecycle@example.com')
